@@ -6,7 +6,9 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jayhemnani9910/voxt/audio"
@@ -63,6 +65,17 @@ func main() {
 	if err := app.init(); err != nil {
 		log.Fatalf("Failed to initialize: %v", err)
 	}
+
+	// Ctrl+C or a logout (SIGTERM) used to kill the process outright,
+	// skipping cleanup and losing a recording in progress. Quit the tray
+	// instead, so Run returns and cleanup runs.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		sig := <-sigCh
+		log.Printf("Received %v, quitting", sig)
+		app.tray.Quit()
+	}()
 
 	// Run the tray (blocking)
 	app.tray.Run(func() {
@@ -411,6 +424,15 @@ func (a *App) cleanup() {
 		a.hotkeyListener.Stop()
 	}
 	if a.recorder != nil {
+		// Save a recording that was still going, and say where it is: there
+		// is no time left to transcribe it.
+		a.mu.Lock()
+		if a.recorder.IsRecording() {
+			if path, err := a.recorder.Stop(); err == nil {
+				log.Printf("Recording saved but not transcribed: %s", path)
+			}
+		}
+		a.mu.Unlock()
 		a.recorder.Close()
 	}
 	if a.database != nil {

@@ -77,6 +77,11 @@ func (t *Tray) onExit() {
 	close(t.done)
 }
 
+// Quit stops the tray event loop, so Run returns. Safe from any goroutine.
+func (t *Tray) Quit() {
+	systray.Quit()
+}
+
 // SetIdle sets the tray to idle state (green icon)
 func (t *Tray) SetIdle() {
 	systray.SetIcon(t.idleIcon)
