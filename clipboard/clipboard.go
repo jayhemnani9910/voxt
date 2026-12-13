@@ -9,7 +9,12 @@ import (
 	"golang.design/x/clipboard"
 )
 
-var useWayland bool
+var (
+	useWayland bool
+	// x11Ready is set once the X11 clipboard initialised. Writing to it after
+	// a failed Init can panic, per golang.design/x/clipboard's docs.
+	x11Ready bool
+)
 
 // Init initializes the clipboard subsystem.
 // This must be called before any clipboard operations.
@@ -28,6 +33,7 @@ func Init() error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize clipboard: %w", err)
 	}
+	x11Ready = true
 	return nil
 }
 
@@ -43,6 +49,10 @@ func Copy(text string) error {
 		cmd := exec.Command("wl-copy")
 		cmd.Stdin = strings.NewReader(text)
 		return cmd.Run()
+	}
+
+	if !x11Ready {
+		return fmt.Errorf("no clipboard available (install wl-clipboard on Wayland)")
 	}
 
 	// X11 clipboard Write returns a channel that can be used to detect when
