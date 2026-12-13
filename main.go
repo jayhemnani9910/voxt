@@ -181,6 +181,11 @@ func (a *App) init() error {
 	a.tray = tray.NewTray(idleIcon, recordingIcon)
 	a.tray.SetOnSettings(a.showSettings)
 
+	if ok, err := tray.HostAvailable(); err == nil && !ok {
+		log.Println("No tray host on the session bus; the tray icon won't show")
+		a.showError("No system tray found, so the voxt icon won't show. On GNOME, install the AppIndicator extension. Quit with: pkill -x voxt")
+	}
+
 	// Initialize hotkey listener. "none" turns it off for people who toggle
 	// with a desktop shortcut instead and don't want the input group.
 	if strings.EqualFold(cfg.Hotkey, "none") {

@@ -45,6 +45,8 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 
 The tray menu has Settings, which opens the config file, and Quit.
 
+Stock GNOME has no tray. Install the AppIndicator extension, or voxt warns at start that the icon won't show. It still works without it: use the hotkey, and quit with `pkill -x voxt`.
+
 `voxt history` prints your last 20 transcriptions, and `voxt history 50` the last 50.
 
 Any key from F1 to F12 works as the hotkey.

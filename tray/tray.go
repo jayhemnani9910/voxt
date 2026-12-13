@@ -2,6 +2,7 @@ package tray
 
 import (
 	"github.com/getlantern/systray"
+	"github.com/godbus/dbus/v5"
 )
 
 // Tray manages the system tray icon and menu
@@ -92,4 +93,23 @@ func (t *Tray) SetIdle() {
 func (t *Tray) SetRecording() {
 	systray.SetIcon(t.recordingIcon)
 	systray.SetTooltip("Voxt - Recording...")
+}
+
+// HostAvailable reports whether a tray host is listening on the session bus.
+// Stock GNOME has none, and then the icon silently never shows up.
+func HostAvailable() (bool, error) {
+	conn, err := dbus.SessionBusPrivate()
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	if err := conn.Auth(nil); err != nil {
+		return false, err
+	}
+	if err := conn.Hello(); err != nil {
+		return false, err
+	}
+	var hasOwner bool
+	err = conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, "org.kde.StatusNotifierWatcher").Store(&hasOwner)
+	return hasOwner, err
 }
