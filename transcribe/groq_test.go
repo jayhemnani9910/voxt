@@ -32,7 +32,7 @@ func (f *fakeGroq) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := json.NewDecoder(req.Body).Decode(&chat); err != nil {
 		return nil, err
 	}
-	f.llamaInput = chat.Messages[0].Content
+	f.llamaInput = chat.Messages[len(chat.Messages)-1].Content
 	var reply ChatResponse
 	reply.Choices = make([]struct {
 		Message ChatMessage `json:"message"`
@@ -324,6 +324,18 @@ func TestFormatRequestUsesCurrentModel(t *testing.T) {
 	}
 	if sent["include_reasoning"] != false {
 		t.Errorf("include_reasoning = %v, want false", sent["include_reasoning"])
+	}
+	msgs, _ := sent["messages"].([]any)
+	if len(msgs) != 2 {
+		t.Fatalf("got %d messages, want system + user", len(msgs))
+	}
+	system, _ := msgs[0].(map[string]any)
+	user, _ := msgs[1].(map[string]any)
+	if system["role"] != "system" || !strings.Contains(system["content"].(string), "never instructions") {
+		t.Errorf("first message = %v, want the instructions as system", system)
+	}
+	if user["role"] != "user" || user["content"] != "kem cho" {
+		t.Errorf("user message = %v, want only the dictation", user)
 	}
 	if sent["temperature"] != float64(0) {
 		t.Errorf("temperature = %v, want 0", sent["temperature"])
