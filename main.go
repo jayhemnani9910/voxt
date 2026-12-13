@@ -378,10 +378,13 @@ func (a *App) transcribeAndNotify(audioPath string) {
 
 	// Copy to clipboard immediately
 	if err := clipboard.Copy(text); err != nil {
+		// Saying "Transcription Complete" here made people paste whatever
+		// was on the clipboard before.
 		log.Printf("Clipboard copy failed: %v", err)
-	} else {
-		log.Println("Text copied to clipboard")
+		a.showError("Couldn't copy to the clipboard: " + err.Error() + ". The text is in voxt history.")
+		return
 	}
+	log.Println("Text copied to clipboard")
 
 	// Show notification
 	if a.notifier != nil {
