@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `voxt history [N]` prints recent transcriptions.
 - `pkill -USR1 -x voxt` toggles recording, for desktop shortcuts without the `input` group.
 - A notification when the hotkey can't start.
+- `"hotkey": "none"` turns the built-in hotkey off. Only one voxt runs at a time.
+- A warning when there is no system tray to show the icon.
+- `vocabulary` setting, sent to Whisper so names come back spelled right.
+- `voxt version`. The Makefile takes the version from git.
 
 ### Changed
 
@@ -18,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Whisper text that is likely silence with low confidence is dropped. A recording with no speech leaves the clipboard alone.
 - A corrected API key is picked up on the next recording, not only a missing one.
 - Why the formatting call failed is logged.
+- Failure notifications say why: bad key, rate limit, timeout or no network. A missing key is reported at start.
+- The hotkey is ignored while Ctrl, Shift, Alt or Super is held.
+- CI runs the tests with the race detector.
 - Updated go-sqlite3, dbus, notify, portaudio and the CI actions.
 
 ### Fixed
@@ -26,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Saving a long recording took seconds; a 10 minute one now takes about 30 ms.
 - A short audio input overflow no longer ends the recording.
 - A recording is saved even if the audio stream fails to stop, e.g. after a USB mic is unplugged.
+- A failed clipboard copy no longer says "Transcription Complete", and voxt no longer writes to an X11 clipboard that failed to start (it could panic).
 - `make assets` works again, and `make build` no longer runs `go mod tidy`. The .deb depends on the tray library.
 
 ### Removed
