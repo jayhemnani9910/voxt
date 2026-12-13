@@ -3,7 +3,8 @@
 
 # Build configuration
 BINARY_NAME := voxt
-VERSION := 1.0.0
+# From the git tag, without its "v" (a .deb version must start with a digit)
+VERSION := $(patsubst v%,%,$(shell git describe --tags --always --dirty 2>/dev/null || echo dev))
 BUILD_DIR := build
 INSTALL_DIR := /usr/local/bin
 CONFIG_DIR := $(HOME)/.config/voxt
@@ -38,7 +39,7 @@ all: build
 ## build: Build the application (default)
 build: assets
 	@echo "$(GREEN)Building $(BINARY_NAME)...$(NC)"
-	$(GO) build $(GOFLAGS) -o $(BINARY_NAME) .
+	$(GO) build $(GOFLAGS) -ldflags="-X main.Version=$(VERSION)" -o $(BINARY_NAME) .
 	@echo "$(GREEN)Build complete: ./$(BINARY_NAME)$(NC)"
 
 ## release: Build optimized release binary

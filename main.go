@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,7 +66,22 @@ type App struct {
 const usage = `Usage:
   voxt                 run the tray app
   voxt history [N]     print the last N transcriptions (default 20)
+  voxt version         print the version
 `
+
+// Version is set by the Makefile from git describe. go install builds get
+// the module version from the build info instead.
+var Version = "dev"
+
+func version() string {
+	if Version != "dev" {
+		return Version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return Version
+}
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
@@ -525,6 +541,9 @@ func runCommand(args []string) int {
 			limit = n
 		}
 		return printHistory(limit)
+	case "version", "--version":
+		fmt.Println("voxt", version())
+		return 0
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
