@@ -82,11 +82,6 @@ check:
 	#   Fedora:        portaudio-devel
 	@echo -n "PortAudio: " && (pkg-config --exists portaudio-2.0 && echo "OK") || \
 		(echo "$(RED)Missing. Install: sudo apt install portaudio19-dev$(NC)" && exit 1)
-	# AppIndicator for system tray:
-	#   Ubuntu: libayatana-appindicator3-dev
-	#   Fedora: libayatana-appindicator-gtk3-devel
-	@echo -n "AppIndicator: " && (pkg-config --exists ayatana-appindicator3-0.1 && echo "OK") || \
-		(echo "$(RED)Missing. Install: sudo apt install libayatana-appindicator3-dev$(NC)" && exit 1)
 	@echo -n "Input group: " && (groups | grep -q input && echo "OK") || \
 		(echo "$(YELLOW)Warning: User not in input group. Run: sudo usermod -a -G input $$USER$(NC)")
 	@echo "$(GREEN)All checks passed$(NC)"
@@ -267,7 +262,7 @@ deb: release
 	@echo "Section: utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Architecture: amd64" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Depends: libportaudio2, libayatana-appindicator3-1" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
+	@echo "Depends: libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Maintainer: Local User <local@localhost>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Description: Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo " Press F9 to record, F9 again to stop." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control

@@ -1,7 +1,7 @@
 package tray
 
 import (
-	"github.com/getlantern/systray"
+	"fyne.io/systray"
 	"github.com/godbus/dbus/v5"
 )
 

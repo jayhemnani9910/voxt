@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Updated go-sqlite3, dbus, notify, portaudio and the CI actions.
 - Formatting uses `openai/gpt-oss-20b`. Groq shut down `llama-3.1-8b-instant` on 2026-08-16.
 - Only Hindi, Gujarati, Urdu or non-Latin text goes to the format model. English skips the second call.
+- The tray uses fyne-io/systray, which talks DBus directly. Building no longer needs libayatana-appindicator3-dev.
 
 ### Fixed
 
@@ -36,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A short audio input overflow no longer ends the recording.
 - A recording is saved even if the audio stream fails to stop, e.g. after a USB mic is unplugged.
 - A failed clipboard copy no longer says "Transcription Complete", and voxt no longer writes to an X11 clipboard that failed to start (it could panic).
-- `make assets` works again, and `make build` no longer runs `go mod tidy`. The .deb depends on the tray library.
+- `make assets` works again, and `make build` no longer runs `go mod tidy`.
 - Quitting during a transcription no longer shows a "Can't reach Groq" error.
 - A shortcut pressed while voxt starts no longer kills it, and a second Ctrl+C quits even if cleanup hangs.
 - Ctrl held on one keyboard and the hotkey pressed on another counts as a combo.

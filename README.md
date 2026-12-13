@@ -5,7 +5,7 @@
 Press a hotkey on Linux, speak, and the text lands on your clipboard.
 
 ```bash
-sudo apt install -y git golang-go gcc pkg-config portaudio19-dev libayatana-appindicator3-dev libx11-dev && go install github.com/jayhemnani9910/voxt@latest
+sudo apt install -y git golang-go gcc pkg-config portaudio19-dev libx11-dev && go install github.com/jayhemnani9910/voxt@latest
 ```
 
 [![CI](https://github.com/jayhemnani9910/voxt/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/jayhemnani9910/voxt/actions/workflows/ci.yml)
@@ -102,7 +102,7 @@ Recordings and history stay on disk until you delete them. They are readable onl
 Fedora:
 
 ```bash
-sudo dnf install -y git golang gcc pkgconf-pkg-config portaudio-devel libayatana-appindicator-gtk3-devel libX11-devel && go install github.com/jayhemnani9910/voxt@latest
+sudo dnf install -y git golang gcc pkgconf-pkg-config portaudio-devel libX11-devel && go install github.com/jayhemnani9910/voxt@latest
 ```
 
 ## Building from source
@@ -122,7 +122,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to work on it.
 
 ## Built on
 
-PortAudio through [gordonklaus/portaudio](https://github.com/gordonklaus/portaudio), [getlantern/systray](https://github.com/getlantern/systray), [esiqveland/notify](https://github.com/esiqveland/notify) over DBus, [mattn/go-sqlite3](https://github.com/mattn/go-sqlite3) and [golang.design/x/clipboard](https://github.com/golang-design/clipboard).
+PortAudio through [gordonklaus/portaudio](https://github.com/gordonklaus/portaudio), [fyne-io/systray](https://github.com/fyne-io/systray), [esiqveland/notify](https://github.com/esiqveland/notify) over DBus, [mattn/go-sqlite3](https://github.com/mattn/go-sqlite3) and [golang.design/x/clipboard](https://github.com/golang-design/clipboard).
 
 ## License
 
