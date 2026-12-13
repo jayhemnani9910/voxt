@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -56,8 +58,17 @@ type App struct {
 	cancelFunc context.CancelFunc
 }
 
+const usage = `Usage:
+  voxt                 run the tray app
+  voxt history [N]     print the last N transcriptions (default 20)
+`
+
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
+
+	if len(os.Args) > 1 {
+		os.Exit(runCommand(os.Args[1:]))
+	}
 
 	app := &App{
 		state: StateIdle,
@@ -469,4 +480,54 @@ func (a *App) cleanup() {
 	if a.notifier != nil {
 		a.notifier.Close()
 	}
+}
+
+// runCommand runs a command-line subcommand and returns the exit code.
+func runCommand(args []string) int {
+	switch args[0] {
+	case "history":
+		limit := 20
+		if len(args) > 1 {
+			n, err := strconv.Atoi(args[1])
+			if err != nil || n < 1 {
+				fmt.Fprintf(os.Stderr, "voxt history: %q is not a positive number\n", args[1])
+				return 2
+			}
+			limit = n
+		}
+		return printHistory(limit)
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "voxt: unknown command %q\n%s", args[0], usage)
+		return 2
+	}
+}
+
+// printHistory prints recent transcriptions, oldest first so the newest
+// ends up next to the prompt.
+func printHistory(limit int) int {
+	database, err := db.Init()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "voxt history: %v\n", err)
+		return 1
+	}
+	defer database.Close()
+
+	list, err := database.Recent(limit)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "voxt history: %v\n", err)
+		return 1
+	}
+	if len(list) == 0 {
+		fmt.Println("No transcriptions yet.")
+		return 0
+	}
+	for i := len(list) - 1; i >= 0; i-- {
+		t := list[i]
+		text := strings.ReplaceAll(t.Text, "\n", "\n                  ")
+		fmt.Printf("%s  %s\n", t.Timestamp.Local().Format("2006-01-02 15:04"), text)
+	}
+	return 0
 }

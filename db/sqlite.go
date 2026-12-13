@@ -120,6 +120,28 @@ func (db *DB) Save(text, audioPath string, durationMS int64) (*Transcription, er
 	}, nil
 }
 
+// Recent returns up to limit transcriptions, newest first
+func (db *DB) Recent(limit int) ([]Transcription, error) {
+	rows, err := db.conn.Query(
+		"SELECT id, timestamp, text, COALESCE(audio_path, ''), COALESCE(duration_ms, 0) FROM transcriptions ORDER BY id DESC LIMIT ?",
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read history: %w", err)
+	}
+	defer rows.Close()
+
+	var list []Transcription
+	for rows.Next() {
+		var t Transcription
+		if err := rows.Scan(&t.ID, &t.Timestamp, &t.Text, &t.AudioPath, &t.DurationMS); err != nil {
+			return nil, fmt.Errorf("failed to read history: %w", err)
+		}
+		list = append(list, t)
+	}
+	return list, rows.Err()
+}
+
 // Close closes the database connection
 func (db *DB) Close() error {
 	if db.conn != nil {

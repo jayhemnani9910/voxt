@@ -38,3 +38,30 @@ func TestSaveKeepsTranscription(t *testing.T) {
 		t.Errorf("data dir mode = %o, want 700", perm)
 	}
 }
+
+func TestRecentNewestFirst(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	database, err := Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+
+	for _, text := range []string{"one", "two", "three"} {
+		if _, err := database.Save(text, "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := database.Recent(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Text != "three" || got[1].Text != "two" {
+		t.Errorf("Recent(2) = %+v, want three then two", got)
+	}
+	if got[0].Timestamp.IsZero() {
+		t.Error("timestamp not read back")
+	}
+}

@@ -45,6 +45,8 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 
 The tray menu has Settings, which opens the config file, and Quit.
 
+`voxt history` prints your last 20 transcriptions, and `voxt history 50` the last 50.
+
 Any key from F1 to F12 works as the hotkey.
 
 You can also toggle recording with a signal, for example from a shortcut in your desktop's keyboard settings. This works without the `input` group:
