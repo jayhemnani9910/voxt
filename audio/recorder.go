@@ -209,24 +209,17 @@ func (r *Recorder) Stop() (string, error) {
 		log.Println("Warning: recording goroutine timed out")
 	}
 
-	// Stop and close stream with nil checks
-	var stopErr error
+	// Stop and close the stream. Errors here are only logged: after a device
+	// error (say, a USB mic pulled out) they are expected, and returning
+	// early threw away everything already captured.
 	if r.stream != nil {
 		if err := r.stream.Stop(); err != nil {
-			stopErr = fmt.Errorf("failed to stop audio stream: %w", err)
+			log.Printf("Failed to stop audio stream: %v", err)
 		}
-
 		if err := r.stream.Close(); err != nil {
-			if stopErr != nil {
-				return "", fmt.Errorf("%v; failed to close audio stream: %w", stopErr, err)
-			}
-			return "", fmt.Errorf("failed to close audio stream: %w", err)
+			log.Printf("Failed to close audio stream: %v", err)
 		}
 		r.stream = nil // clear reference
-	}
-
-	if stopErr != nil {
-		return "", stopErr
 	}
 
 	// Check for empty buffer before saving WAV
