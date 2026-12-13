@@ -36,26 +36,26 @@ all: build
 # ============================================================================
 
 ## build: Build the application (default)
-build: deps assets
+build: assets
 	@echo "$(GREEN)Building $(BINARY_NAME)...$(NC)"
 	$(GO) build $(GOFLAGS) -o $(BINARY_NAME) .
 	@echo "$(GREEN)Build complete: ./$(BINARY_NAME)$(NC)"
 
 ## release: Build optimized release binary
-release: deps assets
+release: assets
 	@echo "$(GREEN)Building release $(BINARY_NAME) v$(VERSION)...$(NC)"
 	$(GO) build $(GOFLAGS) -ldflags="$(LDFLAGS)" -o $(BINARY_NAME) .
 	@ls -lh $(BINARY_NAME)
 	@echo "$(GREEN)Release build complete: ./$(BINARY_NAME)$(NC)"
 
 ## debug: Build with debug symbols
-debug: deps assets
+debug: assets
 	@echo "$(YELLOW)Building debug $(BINARY_NAME)...$(NC)"
 	$(GO) build $(GOFLAGS) -gcflags="all=-N -l" -o $(BINARY_NAME) .
 	@echo "$(YELLOW)Debug build complete: ./$(BINARY_NAME)$(NC)"
 
 ## build-dir: Build into build directory
-build-dir: deps assets
+build-dir: assets
 	@mkdir -p $(BUILD_DIR)
 	$(GO) build $(GOFLAGS) -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) .
 	@echo "$(GREEN)Built: $(BUILD_DIR)/$(BINARY_NAME)$(NC)"
@@ -96,30 +96,10 @@ check:
 ## assets: Generate asset files if missing
 assets: assets/icon_idle.png assets/icon_recording.png assets/beep_start.wav assets/beep_stop.wav
 
-assets/icon_idle.png assets/icon_recording.png assets/beep_start.wav assets/beep_stop.wav:
+# One run of cmd/genassets makes all four files (grouped target, GNU make 4.3+).
+assets/icon_idle.png assets/icon_recording.png assets/beep_start.wav assets/beep_stop.wav &:
 	@echo "$(YELLOW)Generating assets...$(NC)"
-	@mkdir -p assets
-	@python3 -c "\
-import struct, zlib, math, os;\
-os.makedirs('assets', exist_ok=True);\
-def wav(f,freq):\
- sr,d,ns=16000,0.1,1600;\
- ss=[int(math.sin(2*math.pi*freq*i/sr)*((min(i,ns-i,160)/160) if i<160 or i>ns-160 else 1)*16383) for i in range(ns)];\
- open(f,'wb').write(b'RIFF'+struct.pack('<I',3236)+b'WAVEfmt '+struct.pack('<IHHIIHH',16,1,1,sr,sr*2,2,16)+b'data'+struct.pack('<I',3200)+b''.join(struct.pack('<h',s) for s in ss));\
-def png(f,r,g,b):\
- sz,rd=22,10.0;\
- d=b'';\
- for y in range(sz):\
-  d+=b'\\x00';\
-  for x in range(sz):\
-   dx,dy=x-11+.5,y-11+.5;dst=math.sqrt(dx*dx+dy*dy);\
-   d+=bytes([r,g,b,int(255*(rd-dst)) if rd-1<dst<=rd else 255 if dst<=rd else 0]);\
- c=zlib.compress(d,9);\
- def ch(t,data):crc=zlib.crc32(t+data)&0xffffffff;return struct.pack('>I',len(data))+t+data+struct.pack('>I',crc);\
- open(f,'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+ch(b'IHDR',struct.pack('>IIBBBBB',sz,sz,8,6,0,0,0))+ch(b'IDAT',c)+ch(b'IEND',b''));\
-wav('assets/beep_start.wav',880);wav('assets/beep_stop.wav',440);\
-png('assets/icon_idle.png',0,200,0);png('assets/icon_recording.png',200,0,0);\
-print('Assets generated')"
+	$(GO) run ./cmd/genassets
 
 ## assets-clean: Remove generated assets
 assets-clean:
@@ -266,7 +246,6 @@ package: release
 	@mkdir -p $(BUILD_DIR)/voxt-$(VERSION)
 	@cp $(BINARY_NAME) $(BUILD_DIR)/voxt-$(VERSION)/
 	@cp README.md $(BUILD_DIR)/voxt-$(VERSION)/ 2>/dev/null || true
-	@cp AGENT.md $(BUILD_DIR)/voxt-$(VERSION)/ 2>/dev/null || true
 	@echo "#!/bin/bash" > $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@echo "sudo install -Dm755 voxt /usr/local/bin/voxt" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@echo "echo 'Installed to /usr/local/bin/voxt'" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
@@ -286,7 +265,7 @@ deb: release
 	@echo "Section: utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Architecture: amd64" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Depends: libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
+	@echo "Depends: libportaudio2, libayatana-appindicator3-1" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Maintainer: Local User <local@localhost>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo "Description: Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
 	@echo " Press F9 to record, F9 again to stop." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
