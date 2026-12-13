@@ -27,3 +27,6 @@ Thumbs.db
 # /audit outputs
 graphify-out/
 .audit/
+
+# Overnight run notes
+.proj/
