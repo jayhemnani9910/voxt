@@ -17,7 +17,7 @@ The GIF is a walkthrough, not a recording of live dictation. A live run needs a 
 
 The install line puts the binary in `~/go/bin`. It needs Go 1.21 or newer.
 
-voxt reads the hotkey directly from `/dev/input`, so your user has to be in the `input` group. Log out and back in after this:
+voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey your user has to be in the `input` group (or skip it and use a desktop shortcut, see [Usage](#usage)). Log out and back in after this:
 
 ```bash
 sudo usermod -a -G input $USER
