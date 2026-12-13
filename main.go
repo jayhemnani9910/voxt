@@ -155,16 +155,27 @@ func (a *App) init() error {
 	})
 	if err != nil {
 		log.Printf("Hotkey init warning: %v", err)
+		a.showError("Hotkey not working: " + err.Error())
 	} else {
 		a.hotkeyListener = hk
 		go func() {
 			if err := hk.Start(); err != nil {
+				// Most often the user is not in the input group yet. Only
+				// logging it left a tray icon that never reacted to the key.
 				log.Printf("Hotkey listener error: %v", err)
+				a.showError("Hotkey not working: " + err.Error())
 			}
 		}()
 	}
 
 	return nil
+}
+
+// showError shows an error notification if notifications work.
+func (a *App) showError(message string) {
+	if a.notifier != nil {
+		a.notifier.ShowError(message)
+	}
 }
 
 func (a *App) monitorRecorderErrors() {
