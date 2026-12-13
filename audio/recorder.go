@@ -318,14 +318,9 @@ func (r *Recorder) saveWAV(filePath string) error {
 		return err
 	}
 
-	// Write audio data
-	for _, sample := range r.buffer {
-		if err := binary.Write(file, binary.LittleEndian, sample); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	// Write audio data in one call: one write per sample took seconds for a
+	// long recording, all of it after the user pressed stop.
+	return binary.Write(file, binary.LittleEndian, r.buffer)
 }
 
 // Close cleans up resources
