@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -346,6 +347,14 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	// Check context after transcription
 	if a.ctx.Err() != nil {
 		log.Println("Transcription cancelled: context done")
+		return
+	}
+
+	// Nothing said (or only noise Whisper made words from): keep the
+	// clipboard as it was.
+	if strings.TrimSpace(text) == "" {
+		log.Println("No speech detected")
+		a.showError("No speech detected")
 		return
 	}
 

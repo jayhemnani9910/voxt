@@ -133,3 +133,94 @@ func TestNewTranscriberNeedsKey(t *testing.T) {
 		t.Error("expected nil without an API key")
 	}
 }
+
+// verboseWhisper answers Whisper with segments and records what it was sent.
+type verboseWhisper struct {
+	reply     string
+	format    string
+	chatCalls int
+	chatInput string
+}
+
+func (v *verboseWhisper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.String() == groqAPIEndpoint {
+		if err := req.ParseMultipartForm(1 << 20); err != nil {
+			return nil, err
+		}
+		v.format = req.FormValue("response_format")
+		return response(http.StatusOK, v.reply), nil
+	}
+	v.chatCalls++
+	var chat ChatRequest
+	if err := json.NewDecoder(req.Body).Decode(&chat); err != nil {
+		return nil, err
+	}
+	v.chatInput = chat.Messages[0].Content
+	return response(http.StatusInternalServerError, ""), nil
+}
+
+func setupVerbose(t *testing.T, reply string) (*Transcriber, string, *verboseWhisper) {
+	t.Helper()
+	fake := &verboseWhisper{reply: reply}
+	orig := http.DefaultTransport
+	http.DefaultTransport = fake
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranscriber("test-key")
+	tr.httpClient = &http.Client{Transport: fake}
+	return tr, audio, fake
+}
+
+func TestTranscribeDropsSegmentsWithoutSpeech(t *testing.T) {
+	reply := `{"text":" Call me at five. Thank you for watching.","segments":[
+		{"text":" Call me at five.","no_speech_prob":0.01,"avg_logprob":-0.2},
+		{"text":" Thank you for watching.","no_speech_prob":0.92,"avg_logprob":-1.4}]}`
+	tr, audio, fake := setupVerbose(t, reply)
+
+	got, err := tr.Transcribe(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.format != "verbose_json" {
+		t.Errorf("response_format = %q, want verbose_json", fake.format)
+	}
+	if got != "Call me at five." {
+		t.Errorf("got %q, want only the spoken segment", got)
+	}
+	if strings.Contains(fake.chatInput, "Thank you") {
+		t.Errorf("silent segment was sent on: %q", fake.chatInput)
+	}
+}
+
+func TestTranscribeReturnsNothingForSilence(t *testing.T) {
+	reply := `{"text":" Thank you.","segments":[{"text":" Thank you.","no_speech_prob":0.97,"avg_logprob":-1.1}]}`
+	tr, audio, fake := setupVerbose(t, reply)
+
+	got, err := tr.Transcribe(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(got) != "" {
+		t.Errorf("got %q, want nothing", got)
+	}
+	if fake.chatCalls != 0 {
+		t.Errorf("format model called %d times for silence", fake.chatCalls)
+	}
+}
+
+func TestTranscribeKeepsQuietButConfidentSpeech(t *testing.T) {
+	// A high no_speech_prob alone is not enough: Whisper was confident in the words.
+	reply := `{"text":" yes","segments":[{"text":" yes","no_speech_prob":0.8,"avg_logprob":-0.3}]}`
+	tr, audio, _ := setupVerbose(t, reply)
+
+	got, err := tr.Transcribe(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "yes" {
+		t.Errorf("got %q, want yes", got)
+	}
+}

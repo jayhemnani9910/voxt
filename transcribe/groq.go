@@ -72,7 +72,34 @@ type Transcriber struct {
 
 // TranscriptionResponse represents the JSON response from Groq API
 type TranscriptionResponse struct {
-	Text string `json:"text"`
+	Text     string    `json:"text"`
+	Segments []Segment `json:"segments,omitempty"`
+}
+
+// Segment is one piece of a verbose_json transcription
+type Segment struct {
+	Text         string  `json:"text"`
+	NoSpeechProb float64 `json:"no_speech_prob"`
+	AvgLogprob   float64 `json:"avg_logprob"`
+}
+
+// spokenText drops segments Whisper made up from silence or noise ("Thank
+// you for watching."): likely no speech and low confidence in the words.
+// Same limits as OpenWhispr (src/helpers/noSpeechSegments.js).
+func (r TranscriptionResponse) spokenText() string {
+	if len(r.Segments) == 0 {
+		return r.Text
+	}
+	var parts []string
+	for _, seg := range r.Segments {
+		if seg.NoSpeechProb > 0.6 && seg.AvgLogprob <= -1.0 {
+			continue
+		}
+		if text := strings.TrimSpace(seg.Text); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // ErrorResponse represents an error response from Groq API
@@ -286,6 +313,11 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 		return "", fmt.Errorf("failed to write model field: %w", err)
 	}
 
+	// verbose_json carries per-segment scores, used to drop made-up text
+	if err := writer.WriteField("response_format", "verbose_json"); err != nil {
+		return "", fmt.Errorf("failed to write response_format field: %w", err)
+	}
+
 	// Close the multipart writer
 	if err := writer.Close(); err != nil {
 		return "", fmt.Errorf("failed to close multipart writer: %w", err)
@@ -334,17 +366,18 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 		return "", fmt.Errorf("failed to parse response JSON: %w", err)
 	}
 
-	if strings.TrimSpace(transcriptionResp.Text) == "" {
-		return transcriptionResp.Text, nil
+	text := transcriptionResp.spokenText()
+	if strings.TrimSpace(text) == "" {
+		return text, nil
 	}
 
 	// Format with Llama to add separator between romanized and English
-	formatted, err := t.formatWithLlama(ctx, transcriptionResp.Text)
+	formatted, err := t.formatWithLlama(ctx, text)
 	if err != nil {
 		// Return original text if formatting fails (don't expose error to
 		// user), but log why: a retired model failed here unnoticed.
 		log.Printf("Formatting failed, keeping the Whisper text: %v", err)
-		return transcriptionResp.Text, nil
+		return text, nil
 	}
 
 	return formatted, nil
