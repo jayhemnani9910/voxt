@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Demo GIF, MIT license file, CI, tests, contributing guide, issue and PR templates, this changelog.
 - `voxt history [N]` prints recent transcriptions.
-- `pkill -USR1 voxt` toggles recording, for desktop shortcuts without the `input` group.
+- `pkill -USR1 -x voxt` toggles recording, for desktop shortcuts without the `input` group.
 - A notification when the hotkey can't start.
 
 ### Changed

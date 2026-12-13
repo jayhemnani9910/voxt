@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,6 +71,13 @@ func main() {
 		os.Exit(runCommand(os.Args[1:]))
 	}
 
+	// Two copies would fight over the mic, the hotkey and the clipboard,
+	// and a USR1 shortcut would toggle both.
+	if err := lockSingleInstance(); err != nil {
+		fmt.Fprintf(os.Stderr, "voxt: %v\n", err)
+		os.Exit(1)
+	}
+
 	app := &App{
 		state: StateIdle,
 	}
@@ -82,7 +90,7 @@ func main() {
 	// skipping cleanup and losing a recording in progress. Quit the tray
 	// instead, so Run returns and cleanup runs.
 	// SIGUSR1 toggles recording, so a desktop shortcut running
-	// `pkill -USR1 voxt` works without the input group.
+	// `pkill -USR1 -x voxt` works without the input group.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
 	go func() {
@@ -99,7 +107,11 @@ func main() {
 
 	// Run the tray (blocking)
 	app.tray.Run(func() {
-		log.Println("voxt started - press", app.config.Hotkey, "to toggle recording")
+		if strings.EqualFold(app.config.Hotkey, "none") {
+			log.Println("voxt started")
+		} else {
+			log.Println("voxt started - press", app.config.Hotkey, "to toggle recording")
+		}
 	})
 
 	app.cleanup()
@@ -169,7 +181,12 @@ func (a *App) init() error {
 	a.tray = tray.NewTray(idleIcon, recordingIcon)
 	a.tray.SetOnSettings(a.showSettings)
 
-	// Initialize hotkey listener
+	// Initialize hotkey listener. "none" turns it off for people who toggle
+	// with a desktop shortcut instead and don't want the input group.
+	if strings.EqualFold(cfg.Hotkey, "none") {
+		log.Println("Built-in hotkey off; toggle with pkill -USR1 -x voxt")
+		return nil
+	}
 	hk, err := hotkey.NewHotkeyListener(cfg.Hotkey, func() {
 		a.toggleRecording()
 	})
@@ -533,4 +550,29 @@ func printHistory(limit int) int {
 		fmt.Printf("%s  %s\n", t.Timestamp.Local().Format("2006-01-02 15:04"), text)
 	}
 	return 0
+}
+
+// instanceLock stays open while voxt runs; the kernel drops the lock when
+// the process exits, even after a crash.
+var instanceLock *os.File
+
+// lockSingleInstance fails if another voxt already holds the lock.
+func lockSingleInstance() error {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "voxt.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return fmt.Errorf("cannot open lock file: %w", err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if err == syscall.EWOULDBLOCK {
+			return fmt.Errorf("already running")
+		}
+		return fmt.Errorf("cannot lock %s: %w", f.Name(), err)
+	}
+	instanceLock = f
+	return nil
 }

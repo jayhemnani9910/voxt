@@ -52,8 +52,10 @@ Any key from F1 to F12 works as the hotkey.
 You can also toggle recording with a signal, for example from a shortcut in your desktop's keyboard settings. This works without the `input` group:
 
 ```bash
-pkill -USR1 voxt
+pkill -USR1 -x voxt
 ```
+
+Set `"hotkey": "none"` in the config to turn the built-in hotkey off. Only one voxt runs at a time; a second one exits with "already running".
 
 ## How it works
 
