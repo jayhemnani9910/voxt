@@ -261,11 +261,12 @@ func (a *App) monitorRecorderErrors() {
 				// saves what was captured, e.g. at the 10 minute cap.
 				a.mu.Lock()
 				if a.state == StateRecording {
-					a.tray.SetIdle()
 					if audioPath, err := a.recorder.Stop(); err == nil {
 						a.state = StateTranscribing
+						a.tray.SetTranscribing()
 						go a.transcribeAndNotify(audioPath)
 					} else {
+						a.tray.SetIdle()
 						log.Printf("Recording stop after error failed: %v", err)
 						a.state = StateIdle
 					}
@@ -344,9 +345,8 @@ func (a *App) stopRecording() {
 
 	log.Printf("Audio saved: %s", audioPath)
 
-	// Set transcribing state (tray stays idle-colored during transcription)
 	a.state = StateTranscribing
-	a.tray.SetIdle()
+	a.tray.SetTranscribing()
 
 	// Transcribe in background
 	go a.transcribeAndNotify(audioPath)
@@ -356,6 +356,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	defer func() {
 		a.mu.Lock()
 		a.state = StateIdle
+		a.tray.SetIdle()
 		a.mu.Unlock()
 	}()
 

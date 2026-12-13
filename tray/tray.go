@@ -89,6 +89,13 @@ func (t *Tray) SetIdle() {
 	systray.SetTooltip("Voxt - Ready")
 }
 
+// SetTranscribing shows that a recording is being transcribed. The icon
+// stays idle-colored; the tooltip says why the hotkey does nothing yet.
+func (t *Tray) SetTranscribing() {
+	systray.SetIcon(t.idleIcon)
+	systray.SetTooltip("Voxt - Transcribing...")
+}
+
 // SetRecording sets the tray to recording state (red icon)
 func (t *Tray) SetRecording() {
 	systray.SetIcon(t.recordingIcon)
