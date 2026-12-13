@@ -342,6 +342,30 @@ func TestFormatRequestUsesCurrentModel(t *testing.T) {
 	}
 }
 
+func TestFormatOnlyWhenItCanHelp(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply string
+		calls int
+	}{
+		{"english", `{"text":"Call me at five.","language":"english"}`, 0},
+		{"hindi", `{"text":"kya haal hai","language":"hindi"}`, 1},
+		{"gujarati", `{"text":"kem cho","language":"Gujarati"}`, 1},
+		{"devanagari text, wrong language", `{"text":"मैं ठीक हूं","language":"english"}`, 1},
+		{"language unknown", `{"text":"kem cho"}`, 1},
+		{"french", `{"text":"bonjour","language":"french"}`, 0},
+	}
+	for _, tt := range tests {
+		tr, audio, fake := setupVerbose(t, tt.reply)
+		if _, err := tr.Transcribe(audio); err != nil {
+			t.Fatal(err)
+		}
+		if fake.chatCalls != tt.calls {
+			t.Errorf("%s: %d format calls, want %d", tt.name, fake.chatCalls, tt.calls)
+		}
+	}
+}
+
 // rejectKey answers Whisper the way Groq does for a bad key.
 type rejectKey struct{}
 

@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - CI runs the tests with the race detector.
 - Updated go-sqlite3, dbus, notify, portaudio and the CI actions.
 - Formatting uses `openai/gpt-oss-20b`. Groq shut down `llama-3.1-8b-instant` on 2026-08-16.
+- Only Hindi, Gujarati, Urdu or non-Latin text goes to the format model. English skips the second call.
 
 ### Fixed
 

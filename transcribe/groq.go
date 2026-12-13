@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -77,6 +78,7 @@ type Transcriber struct {
 // TranscriptionResponse represents the JSON response from Groq API
 type TranscriptionResponse struct {
 	Text     string    `json:"text"`
+	Language string    `json:"language,omitempty"`
 	Segments []Segment `json:"segments,omitempty"`
 }
 
@@ -85,6 +87,25 @@ type Segment struct {
 	Text         string  `json:"text"`
 	NoSpeechProb float64 `json:"no_speech_prob"`
 	AvgLogprob   float64 `json:"avg_logprob"`
+}
+
+// formatLanguages are the languages the format prompt romanizes and
+// translates. Urdu is here because Whisper often labels Hindi speech as it.
+var formatLanguages = map[string]bool{"hindi": true, "gujarati": true, "urdu": true}
+
+// needsFormatting reports whether the format model can change anything.
+// English or French text would only come back unchanged, after a second
+// network call, so it skips the call.
+func needsFormatting(language, text string) bool {
+	if language == "" || formatLanguages[strings.ToLower(language)] {
+		return true
+	}
+	for _, r := range text {
+		if r > unicode.MaxLatin1 && unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) {
+			return true
+		}
+	}
+	return false
 }
 
 // maxPromptBytes is Groq's limit for the Whisper prompt.
@@ -418,6 +439,10 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 
 	text := transcriptionResp.spokenText()
 	if strings.TrimSpace(text) == "" {
+		return text, nil
+	}
+
+	if !needsFormatting(transcriptionResp.Language, text) {
 		return text, nil
 	}
 
