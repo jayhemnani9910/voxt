@@ -69,12 +69,20 @@ func main() {
 	// Ctrl+C or a logout (SIGTERM) used to kill the process outright,
 	// skipping cleanup and losing a recording in progress. Quit the tray
 	// instead, so Run returns and cleanup runs.
+	// SIGUSR1 toggles recording, so a desktop shortcut running
+	// `pkill -USR1 voxt` works without the input group.
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
 	go func() {
-		sig := <-sigCh
-		log.Printf("Received %v, quitting", sig)
-		app.tray.Quit()
+		for sig := range sigCh {
+			if sig == syscall.SIGUSR1 {
+				app.toggleRecording()
+				continue
+			}
+			log.Printf("Received %v, quitting", sig)
+			app.tray.Quit()
+			return
+		}
 	}()
 
 	// Run the tray (blocking)

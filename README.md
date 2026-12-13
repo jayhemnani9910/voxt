@@ -47,6 +47,12 @@ The tray menu has Settings, which opens the config file, and Quit.
 
 Any key from F1 to F12 works as the hotkey.
 
+You can also toggle recording with a signal, for example from a shortcut in your desktop's keyboard settings. This works without the `input` group:
+
+```bash
+pkill -USR1 voxt
+```
+
 ## How it works
 
 1. PortAudio records 16 kHz mono from your default mic, for up to 10 minutes.
