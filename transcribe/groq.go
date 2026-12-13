@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -68,6 +69,9 @@ Text:
 type Transcriber struct {
 	apiKey     string
 	httpClient *http.Client
+	// Prompt is sent to Whisper with each recording: names and words it
+	// should spell the way the user does. Empty sends none.
+	Prompt string
 }
 
 // TranscriptionResponse represents the JSON response from Groq API
@@ -81,6 +85,22 @@ type Segment struct {
 	Text         string  `json:"text"`
 	NoSpeechProb float64 `json:"no_speech_prob"`
 	AvgLogprob   float64 `json:"avg_logprob"`
+}
+
+// maxPromptBytes is Groq's limit for the Whisper prompt.
+const maxPromptBytes = 896
+
+// capPrompt trims the prompt to Groq's limit without cutting a character.
+func capPrompt(prompt string) string {
+	prompt = strings.TrimSpace(prompt)
+	if len(prompt) <= maxPromptBytes {
+		return prompt
+	}
+	cut := maxPromptBytes
+	for cut > 0 && !utf8.RuneStart(prompt[cut]) {
+		cut--
+	}
+	return prompt[:cut]
 }
 
 // spokenText drops segments Whisper made up from silence or noise ("Thank
@@ -322,6 +342,12 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 	// Add the model field
 	if err := writer.WriteField("model", whisperModel); err != nil {
 		return "", fmt.Errorf("failed to write model field: %w", err)
+	}
+
+	if prompt := capPrompt(t.Prompt); prompt != "" {
+		if err := writer.WriteField("prompt", prompt); err != nil {
+			return "", fmt.Errorf("failed to write prompt field: %w", err)
+		}
 	}
 
 	// verbose_json carries per-segment scores, used to drop made-up text

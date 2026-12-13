@@ -55,3 +55,24 @@ func TestLoadReadsExistingFile(t *testing.T) {
 		t.Errorf("missing hotkey should default to F9, got %q", cfg.Hotkey)
 	}
 }
+
+func TestLoadReadsVocabulary(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	path := filepath.Join(home, ".config", "voxt", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"vocabulary": "Voxt, Groq"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Vocabulary != "Voxt, Groq" {
+		t.Errorf("Vocabulary = %q", cfg.Vocabulary)
+	}
+}

@@ -16,10 +16,13 @@ type Config struct {
 	GroqAPIKey    string `json:"groq_api_key"`
 	Hotkey        string `json:"hotkey"`
 	RecordingsDir string `json:"recordings_dir"`
-	LanguageMode  string `json:"language_mode"`
-	AutoStart     bool   `json:"auto_start"`
-	OverlayX      int    `json:"overlay_x"`
-	OverlayY      int    `json:"overlay_y"`
+	// Vocabulary is sent to Whisper as its prompt: names and terms to spell
+	// right, comma separated.
+	Vocabulary   string `json:"vocabulary"`
+	LanguageMode string `json:"language_mode"`
+	AutoStart    bool   `json:"auto_start"`
+	OverlayX     int    `json:"overlay_x"`
+	OverlayY     int    `json:"overlay_y"`
 }
 
 // DefaultConfig returns a Config with default values

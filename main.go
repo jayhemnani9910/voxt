@@ -367,10 +367,16 @@ func (a *App) transcribeAndNotify(audioPath string) {
 
 	// The key may have been added or corrected in Settings since startup;
 	// pick it up. Only checking for an empty key kept a mistyped one until
-	// restart.
-	if cfg, err := config.Load(); err == nil && cfg.GroqAPIKey != "" && cfg.GroqAPIKey != a.config.GroqAPIKey {
-		a.config.GroqAPIKey = cfg.GroqAPIKey
-		a.transcriber = transcribe.NewTranscriber(cfg.GroqAPIKey)
+	// restart. The vocabulary is reread the same way.
+	if cfg, err := config.Load(); err == nil {
+		if cfg.GroqAPIKey != "" && cfg.GroqAPIKey != a.config.GroqAPIKey {
+			a.config.GroqAPIKey = cfg.GroqAPIKey
+			a.transcriber = transcribe.NewTranscriber(cfg.GroqAPIKey)
+		}
+		a.config.Vocabulary = cfg.Vocabulary
+	}
+	if a.transcriber != nil {
+		a.transcriber.Prompt = a.config.Vocabulary
 	}
 
 	if a.config.GroqAPIKey == "" {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // fakeGroq answers both Groq endpoints without touching the network.
@@ -222,5 +223,56 @@ func TestTranscribeKeepsQuietButConfidentSpeech(t *testing.T) {
 	}
 	if got != "yes" {
 		t.Errorf("got %q, want yes", got)
+	}
+}
+
+// promptCapture records the Whisper prompt field.
+type promptCapture struct {
+	prompt string
+	sent   bool
+}
+
+func (p *promptCapture) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.ParseMultipartForm(1 << 20); err != nil {
+		return nil, err
+	}
+	p.prompt, p.sent = req.FormValue("prompt"), req.MultipartForm.Value["prompt"] != nil
+	return response(http.StatusOK, `{"text":" "}`), nil
+}
+
+func transcribeWithPrompt(t *testing.T, prompt string) *promptCapture {
+	t.Helper()
+	capture := &promptCapture{}
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranscriber("test-key")
+	tr.httpClient = &http.Client{Transport: capture}
+	tr.Prompt = prompt
+	if _, err := tr.Transcribe(audio); err != nil {
+		t.Fatal(err)
+	}
+	return capture
+}
+
+func TestVocabularyIsSentAsPrompt(t *testing.T) {
+	if got := transcribeWithPrompt(t, "Voxt, Groq, Bardoli"); got.prompt != "Voxt, Groq, Bardoli" {
+		t.Errorf("prompt = %q", got.prompt)
+	}
+	if got := transcribeWithPrompt(t, ""); got.sent {
+		t.Error("empty vocabulary should send no prompt")
+	}
+}
+
+func TestVocabularyIsCappedForGroq(t *testing.T) {
+	// Groq rejects prompts over 896 bytes; don't cut a character in half.
+	long := strings.Repeat("ગુજરાતી ", 200)
+	got := transcribeWithPrompt(t, long).prompt
+	if len(got) > 896 {
+		t.Errorf("prompt is %d bytes, want at most 896", len(got))
+	}
+	if !utf8.ValidString(got) {
+		t.Error("prompt was cut inside a character")
 	}
 }
