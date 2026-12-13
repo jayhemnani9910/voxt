@@ -111,6 +111,17 @@ type ErrorResponse struct {
 	} `json:"error"`
 }
 
+// APIError is an HTTP error answer from Groq. Callers check StatusCode to
+// tell the user what went wrong.
+type APIError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("API error (status %d): %s", e.StatusCode, e.Message)
+}
+
 // ChatMessage represents a message in chat completion
 type ChatMessage struct {
 	Role    string `json:"role"`
@@ -176,7 +187,7 @@ func (t *Transcriber) doWithRetry(ctx context.Context, req *http.Request, client
 					delay = time.Duration(seconds) * time.Second
 				}
 			}
-			lastErr = fmt.Errorf("rate limited (status %d)", resp.StatusCode)
+			lastErr = &APIError{StatusCode: resp.StatusCode, Message: "rate limited"}
 			continue
 		}
 
@@ -348,16 +359,13 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 
 	// Check for HTTP errors
 	if resp.StatusCode != http.StatusOK {
+		// Use the error message if there is one, otherwise the raw response
+		message := string(respBody)
 		var errResp ErrorResponse
-		if err := json.Unmarshal(respBody, &errResp); err != nil {
-			// Fallback to raw response if JSON parsing fails
-			return "", fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+		if json.Unmarshal(respBody, &errResp) == nil && errResp.Error.Message != "" {
+			message = errResp.Error.Message
 		}
-		// Use error message if available, otherwise fallback to raw response
-		if errResp.Error.Message != "" {
-			return "", fmt.Errorf("API error (status %d): %s", resp.StatusCode, errResp.Error.Message)
-		}
-		return "", fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+		return "", &APIError{StatusCode: resp.StatusCode, Message: message}
 	}
 
 	// Parse the successful response

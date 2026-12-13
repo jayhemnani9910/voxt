@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"log"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -137,9 +140,6 @@ func (a *App) init() error {
 	a.database = database
 
 	// Check API key
-	if cfg.GroqAPIKey == "" {
-		log.Println("No API key configured - set it in settings")
-	}
 
 	// Initialize clipboard
 	if err := clipboard.Init(); err != nil {
@@ -152,6 +152,12 @@ func (a *App) init() error {
 		log.Printf("Notifier init warning: %v", err)
 	} else {
 		a.notifier = notifier
+	}
+
+	// Say it now, not after the user has dictated something.
+	if cfg.GroqAPIKey == "" {
+		log.Println("No API key configured - set it in settings")
+		a.showError("No Groq API key yet. Add it in Settings (" + configPathForUser() + ").")
 	}
 
 	// Initialize transcriber
@@ -371,9 +377,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	text, err := a.transcriber.TranscribeWithContext(a.ctx, audioPath)
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		if a.notifier != nil {
-			a.notifier.ShowError("Transcription failed")
-		}
+		a.showError(failureMessage(err))
 		return
 	}
 
@@ -580,4 +584,34 @@ func lockSingleInstance() error {
 	}
 	instanceLock = f
 	return nil
+}
+
+// configPathForUser returns the config path for messages, or a generic hint.
+func configPathForUser() string {
+	if path, err := config.GetConfigPath(); err == nil {
+		return path
+	}
+	return "~/.config/voxt/config.json"
+}
+
+// failureMessage turns a transcription error into a notification that says
+// what to do; "Transcription failed" alone left people guessing.
+func failureMessage(err error) string {
+	var apiErr *transcribe.APIError
+	switch {
+	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized:
+		return "Groq rejected the API key. Check it in Settings."
+	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests:
+		return "Groq rate limit reached. Try again in a minute."
+	case errors.As(err, &apiErr):
+		return fmt.Sprintf("Groq returned an error (%d). Try again.", apiErr.StatusCode)
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return "Groq didn't answer in time. Try again."
+	}
+	if netErr != nil {
+		return "Can't reach Groq. Check your internet connection."
+	}
+	return "Transcription failed: " + err.Error()
 }
