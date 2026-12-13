@@ -49,7 +49,7 @@ Stock GNOME has no tray. Install the AppIndicator extension, or voxt warns at st
 
 `voxt history` prints your last 20 transcriptions, and `voxt history 50` the last 50.
 
-Any key from F1 to F12 works as the hotkey.
+Any key from F1 to F12 works as the hotkey. It is ignored while Ctrl, Shift, Alt or Super is held, so shortcuts like Ctrl+F9 in other apps don't start a recording.
 
 You can also toggle recording with a signal, for example from a shortcut in your desktop's keyboard settings. This works without the `input` group:
 

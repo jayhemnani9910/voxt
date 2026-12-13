@@ -58,6 +58,15 @@ type HotkeyListener struct {
 	lastPressMu sync.Mutex
 }
 
+// modifierKeys are Ctrl, Shift, Alt and Super, left and right. F9 pressed
+// with one of them held is someone else's shortcut (an IDE's Ctrl+F9).
+var modifierKeys = map[uint16]bool{
+	29: true, 97: true, // Ctrl
+	42: true, 54: true, // Shift
+	56: true, 100: true, // Alt
+	125: true, 126: true, // Super
+}
+
 // keyNameToCode maps key names to their evdev codes
 var keyNameToCode = map[string]uint16{
 	"F1":  59,
@@ -243,6 +252,7 @@ func (h *HotkeyListener) listenDevice(device *os.File) {
 
 	eventSize := int(unsafe.Sizeof(inputEvent{}))
 	buffer := make([]byte, eventSize)
+	modsHeld := map[uint16]bool{}
 
 	for {
 		select {
@@ -271,8 +281,17 @@ func (h *HotkeyListener) listenDevice(device *os.File) {
 			// Parse the event
 			event := (*inputEvent)(unsafe.Pointer(&buffer[0]))
 
-			// Check if this is our key being pressed
-			if event.Type == EV_KEY && event.Code == h.keyCode && event.Value == KEY_PRESS {
+			if event.Type == EV_KEY && modifierKeys[event.Code] {
+				if event.Value == KEY_RELEASE {
+					delete(modsHeld, event.Code)
+				} else {
+					modsHeld[event.Code] = true
+				}
+				continue
+			}
+
+			// Check if this is our key being pressed on its own
+			if event.Type == EV_KEY && event.Code == h.keyCode && event.Value == KEY_PRESS && len(modsHeld) == 0 {
 				// Debounce: ignore if pressed too recently
 				h.lastPressMu.Lock()
 				if time.Since(h.lastPress) < debounceInterval {
