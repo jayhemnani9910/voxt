@@ -151,7 +151,15 @@ func (r *Recorder) record(inputBuffer []int16) {
 		case <-r.stopChan:
 			return
 		default:
-			if err := r.stream.Read(); err != nil {
+			err := r.stream.Read()
+			if err == portaudio.InputOverflowed {
+				// A short stall dropped some samples, but the buffer still
+				// holds fresh audio. Ending the recording here lost the rest
+				// of what the user said.
+				log.Println("Audio input overflowed, some samples dropped")
+				err = nil
+			}
+			if err != nil {
 				// Report error to caller instead of silent exit
 				select {
 				case r.ErrChan <- fmt.Errorf("audio device error: %w", err):
