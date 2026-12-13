@@ -18,12 +18,14 @@ import (
 )
 
 const (
-	groqAPIEndpoint  = "https://api.groq.com/openai/v1/audio/transcriptions"
-	llamaAPIEndpoint = "https://api.groq.com/openai/v1/chat/completions"
-	whisperModel     = "whisper-large-v3"
-	llamaModel       = "llama-3.1-8b-instant"
+	groqAPIEndpoint   = "https://api.groq.com/openai/v1/audio/transcriptions"
+	formatAPIEndpoint = "https://api.groq.com/openai/v1/chat/completions"
+	whisperModel      = "whisper-large-v3"
+	// Groq shut down llama-3.1-8b-instant on 2026-08-16 and points to this
+	// model instead: https://console.groq.com/docs/deprecations
+	formatModel = "openai/gpt-oss-20b"
 
-	// Prompt for Llama to transliterate and format transcription
+	// Prompt for the format model to transliterate and format transcription
 	formatPrompt = `Process this transcription:
 
 1. If the text is normal English sentences: return UNCHANGED. Do not modify.
@@ -60,7 +62,7 @@ Text:
 	initialRetryDelay = 1 * time.Second
 	maxRetryDelay     = 10 * time.Second
 	defaultTimeout    = 300 * time.Second // 5 minutes
-	llamaTimeout      = 30 * time.Second  // Llama is fast
+	formatTimeout     = 30 * time.Second  // short text, fast model
 )
 
 // Transcriber handles audio transcription using Groq's Whisper API
@@ -157,6 +159,11 @@ type ChatMessage struct {
 type ChatRequest struct {
 	Model    string        `json:"model"`
 	Messages []ChatMessage `json:"messages"`
+	// gpt-oss reasons before answering; low effort keeps a dictation fast,
+	// and the reasoning itself is not wanted in the reply.
+	ReasoningEffort  string  `json:"reasoning_effort,omitempty"`
+	IncludeReasoning bool    `json:"include_reasoning"`
+	Temperature      float64 `json:"temperature"`
 }
 
 // ChatResponse represents a chat completion response
@@ -222,11 +229,12 @@ func (t *Transcriber) doWithRetry(ctx context.Context, req *http.Request, client
 	return nil, fmt.Errorf("failed after %d retries: %w", maxRetries, lastErr)
 }
 
-// formatWithLlama sends text to Llama to add separator between romanized and English
-func (t *Transcriber) formatWithLlama(ctx context.Context, text string) (string, error) {
+// formatText sends text to the format model to add separator between romanized and English
+func (t *Transcriber) formatText(ctx context.Context, text string) (string, error) {
 	// Create chat request
 	chatReq := ChatRequest{
-		Model: llamaModel,
+		Model:           formatModel,
+		ReasoningEffort: "low",
 		Messages: []ChatMessage{
 			{Role: "user", Content: fmt.Sprintf(formatPrompt, text)},
 		},
@@ -237,7 +245,7 @@ func (t *Transcriber) formatWithLlama(ctx context.Context, text string) (string,
 		return text, err // Return original on error
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", llamaAPIEndpoint, bytes.NewBuffer(reqBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", formatAPIEndpoint, bytes.NewBuffer(reqBody))
 	if err != nil {
 		return text, err
 	}
@@ -245,9 +253,9 @@ func (t *Transcriber) formatWithLlama(ctx context.Context, text string) (string,
 	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.apiKey))
 	req.Header.Set("Content-Type", "application/json")
 
-	// Use retry logic for Llama API (shorter timeout)
-	llamaClient := &http.Client{Timeout: llamaTimeout}
-	resp, err := t.doWithRetry(ctx, req, llamaClient)
+	// Use retry logic for the format API (shorter timeout)
+	formatClient := &http.Client{Timeout: formatTimeout}
+	resp, err := t.doWithRetry(ctx, req, formatClient)
 	if err != nil {
 		return text, err // Return original on error
 	}
@@ -257,9 +265,9 @@ func (t *Transcriber) formatWithLlama(ctx context.Context, text string) (string,
 		var errResp ErrorResponse
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
 		if json.Unmarshal(body, &errResp) == nil && errResp.Error.Message != "" {
-			return text, fmt.Errorf("llama API error (status %d): %s", resp.StatusCode, errResp.Error.Message)
+			return text, fmt.Errorf("format API error (status %d): %s", resp.StatusCode, errResp.Error.Message)
 		}
-		return text, fmt.Errorf("llama API error: %d", resp.StatusCode)
+		return text, fmt.Errorf("format API error: %d", resp.StatusCode)
 	}
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
@@ -410,8 +418,8 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 		return text, nil
 	}
 
-	// Format with Llama to add separator between romanized and English
-	formatted, err := t.formatWithLlama(ctx, text)
+	// Format to add separator between romanized and English
+	formatted, err := t.formatText(ctx, text)
 	if err != nil {
 		// Return original text if formatting fails (don't expose error to
 		// user), but log why: a retired model failed here unnoticed.

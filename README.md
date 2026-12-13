@@ -67,8 +67,8 @@ Set `"hotkey": "none"` in the config to turn the built-in hotkey off. Only one v
 1. PortAudio records 16 kHz mono from your default mic, for up to 10 minutes.
 2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`.
 3. The WAV goes to Groq's `whisper-large-v3`, which detects the language. Parts Whisper scores as likely silence with low confidence are dropped, so noise doesn't turn into "Thank you for watching". If nothing is left, the clipboard stays as it was.
-4. The text goes to Groq's `llama-3.1-8b-instant`. English should come back unchanged. Hindi or Gujarati gets romanized, with an English translation after a `---` line.
-5. If the Llama call fails, you get the Whisper text as it is.
+4. The text goes to Groq's `openai/gpt-oss-20b`. English should come back unchanged. Hindi or Gujarati gets romanized, with an English translation after a `---` line.
+5. If that call fails, you get the Whisper text as it is, and the log says why.
 6. The result goes into a SQLite history and onto the clipboard.
 
 Example from the prompt in `transcribe/groq.go`:

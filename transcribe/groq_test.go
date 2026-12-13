@@ -278,6 +278,58 @@ func TestVocabularyIsCappedForGroq(t *testing.T) {
 	}
 }
 
+// chatCapture records the raw chat request and answers with a fixed reply.
+type chatCapture struct {
+	body []byte
+}
+
+func (c *chatCapture) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.String() == groqAPIEndpoint {
+		return response(http.StatusOK, `{"text":"kem cho"}`), nil
+	}
+	var err error
+	if c.body, err = io.ReadAll(req.Body); err != nil {
+		return nil, err
+	}
+	return response(http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"kem cho\n---\nHow are you"}}]}`), nil
+}
+
+func TestFormatRequestUsesCurrentModel(t *testing.T) {
+	capture := &chatCapture{}
+	orig := http.DefaultTransport
+	http.DefaultTransport = capture
+	t.Cleanup(func() { http.DefaultTransport = orig })
+
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranscriber("test-key")
+	tr.httpClient = &http.Client{Transport: capture}
+
+	if _, err := tr.Transcribe(audio); err != nil {
+		t.Fatal(err)
+	}
+
+	var sent map[string]any
+	if err := json.Unmarshal(capture.body, &sent); err != nil {
+		t.Fatalf("bad chat request %q: %v", capture.body, err)
+	}
+	// llama-3.1-8b-instant was shut down on 2026-08-16.
+	if sent["model"] != "openai/gpt-oss-20b" {
+		t.Errorf("model = %v, want openai/gpt-oss-20b", sent["model"])
+	}
+	if sent["reasoning_effort"] != "low" {
+		t.Errorf("reasoning_effort = %v, want low", sent["reasoning_effort"])
+	}
+	if sent["include_reasoning"] != false {
+		t.Errorf("include_reasoning = %v, want false", sent["include_reasoning"])
+	}
+	if sent["temperature"] != float64(0) {
+		t.Errorf("temperature = %v, want 0", sent["temperature"])
+	}
+}
+
 // rejectKey answers Whisper the way Groq does for a bad key.
 type rejectKey struct{}
 
