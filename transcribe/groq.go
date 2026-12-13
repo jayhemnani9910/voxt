@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -190,6 +191,11 @@ func (t *Transcriber) formatWithLlama(ctx context.Context, text string) (string,
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		var errResp ErrorResponse
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
+		if json.Unmarshal(body, &errResp) == nil && errResp.Error.Message != "" {
+			return text, fmt.Errorf("llama API error (status %d): %s", resp.StatusCode, errResp.Error.Message)
+		}
 		return text, fmt.Errorf("llama API error: %d", resp.StatusCode)
 	}
 
@@ -335,7 +341,9 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 	// Format with Llama to add separator between romanized and English
 	formatted, err := t.formatWithLlama(ctx, transcriptionResp.Text)
 	if err != nil {
-		// Return original text if formatting fails (don't expose error to user)
+		// Return original text if formatting fails (don't expose error to
+		// user), but log why: a retired model failed here unnoticed.
+		log.Printf("Formatting failed, keeping the Whisper text: %v", err)
 		return transcriptionResp.Text, nil
 	}
 
