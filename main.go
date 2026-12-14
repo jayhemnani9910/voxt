@@ -645,14 +645,21 @@ func failureMessage(err error) string {
 		return "Groq rejected the API key. Check it in Settings."
 	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests:
 		return "Groq rate limit reached. Try again in a minute."
-	case errors.As(err, &apiErr):
+	case errors.As(err, &apiErr) && apiErr.StatusCode >= 500:
 		return fmt.Sprintf("Groq returned an error (%d). Try again.", apiErr.StatusCode)
+	case errors.As(err, &apiErr):
+		// A 400 or 413 fails the same way on retry; Groq's message says why.
+		return fmt.Sprintf("Groq returned an error (%d): %s", apiErr.StatusCode, apiErr.Message)
 	}
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
 		return "Groq didn't answer in time. Try again."
 	}
-	if netErr != nil {
+	// Only dial and DNS errors mean offline; every client error is a
+	// net.Error, TLS and proxy ones included.
+	var opErr *net.OpError
+	var dnsErr *net.DNSError
+	if errors.As(err, &opErr) || errors.As(err, &dnsErr) {
 		return "Can't reach Groq. Check your internet connection."
 	}
 	return "Transcription failed: " + err.Error()
