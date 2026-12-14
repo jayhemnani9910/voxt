@@ -426,9 +426,12 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	}
 
 	// Save to database
+	saved := false
 	if a.database != nil {
 		if _, err := a.database.Save(text, audioPath, 0); err != nil {
 			log.Printf("Failed to save to database: %v", err)
+		} else {
+			saved = true
 		}
 	}
 
@@ -437,7 +440,11 @@ func (a *App) transcribeAndNotify(audioPath string) {
 		// Saying "Transcription Complete" here made people paste whatever
 		// was on the clipboard before.
 		log.Printf("Clipboard copy failed: %v", err)
-		a.showError("Couldn't copy to the clipboard: " + err.Error() + ". The text is in voxt history.")
+		message := "Couldn't copy to the clipboard: " + err.Error() + "."
+		if saved {
+			message += " The text is in voxt history."
+		}
+		a.showError(message)
 		return
 	}
 	log.Println("Text copied to clipboard")
