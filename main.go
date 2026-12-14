@@ -595,11 +595,13 @@ var instanceLock *os.File
 
 // lockSingleInstance fails if another voxt already holds the lock.
 func lockSingleInstance() error {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = os.TempDir()
+	// Without XDG_RUNTIME_DIR the lock is in the shared /tmp, so it is
+	// named per user; one fixed name would let one user block the rest.
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("voxt-%d.lock", os.Getuid()))
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		path = filepath.Join(dir, "voxt.lock")
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "voxt.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("cannot open lock file: %w", err)
 	}
