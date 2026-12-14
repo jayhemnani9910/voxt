@@ -101,6 +101,11 @@ func main() {
 		state: StateIdle,
 	}
 
+	// Caught before init: a shortcut pressed while voxt is still starting
+	// would otherwise kill it (SIGUSR1's default action).
+	toggleCh := make(chan os.Signal, 1)
+	signal.Notify(toggleCh, syscall.SIGUSR1)
+
 	if err := app.init(); err != nil {
 		log.Fatalf("Failed to initialize: %v", err)
 	}
@@ -116,11 +121,11 @@ func main() {
 	signal.Notify(quitCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		sig := <-quitCh
+		// A second Ctrl+C kills voxt, in case cleanup hangs.
+		signal.Stop(quitCh)
 		log.Printf("Received %v, quitting", sig)
 		app.tray.Quit()
 	}()
-	toggleCh := make(chan os.Signal, 1)
-	signal.Notify(toggleCh, syscall.SIGUSR1)
 	go func() {
 		for range toggleCh {
 			app.toggleRecording()
