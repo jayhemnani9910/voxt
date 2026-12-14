@@ -63,7 +63,9 @@ func (t *Tray) Run(onReady func()) {
 // onReady is called when the tray is ready
 func (t *Tray) onReady() {
 	systray.SetIcon(t.idleIcon)
-	systray.SetTitle("")
+	// The title is the tray item's Id; empty gives a new Id every run and
+	// the desktop forgets the user's show/hide choice.
+	systray.SetTitle("Voxt")
 	systray.SetTooltip("Voxt - Ready")
 
 	t.settingsItem = systray.AddMenuItem("Settings", "Open settings")
