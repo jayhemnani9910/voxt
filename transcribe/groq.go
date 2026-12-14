@@ -23,8 +23,6 @@ const (
 	whisperModel     = "whisper-large-v3"
 	llamaModel       = "llama-3.1-8b-instant"
 
-	// No prompt for Whisper - let it auto-detect language naturally
-
 	// Prompt for Llama to transliterate and format transcription
 	formatPrompt = `Process this transcription:
 
@@ -111,13 +109,20 @@ func (r TranscriptionResponse) spokenText() string {
 		return r.Text
 	}
 	var parts []string
+	dropped := false
 	for _, seg := range r.Segments {
 		if seg.NoSpeechProb > 0.6 && seg.AvgLogprob <= -1.0 {
+			dropped = true
 			continue
 		}
 		if text := strings.TrimSpace(seg.Text); text != "" {
 			parts = append(parts, text)
 		}
+	}
+	// Rejoining with spaces would add spaces to Chinese, Japanese or Thai,
+	// so keep Whisper's own text when nothing was dropped.
+	if !dropped {
+		return strings.TrimSpace(r.Text)
 	}
 	return strings.Join(parts, " ")
 }
