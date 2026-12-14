@@ -258,7 +258,7 @@ func transcribeWithPrompt(t *testing.T, prompt string) *promptCapture {
 }
 
 func TestVocabularyIsSentAsPrompt(t *testing.T) {
-	if got := transcribeWithPrompt(t, "Voxt, Groq, Bardoli"); got.prompt != "Voxt, Groq, Bardoli" {
+	if got := transcribeWithPrompt(t, "Voxt, Groq, PortAudio"); got.prompt != "Voxt, Groq, PortAudio" {
 		t.Errorf("prompt = %q", got.prompt)
 	}
 	if got := transcribeWithPrompt(t, ""); got.sent {

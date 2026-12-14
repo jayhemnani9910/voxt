@@ -30,11 +30,11 @@ Run `~/go/bin/voxt` once. It writes `~/.config/voxt/config.json`. Get a key from
   "groq_api_key": "your-key-here",
   "hotkey": "F9",
   "recordings_dir": "~/recordings",
-  "vocabulary": "Voxt, Groq, Bardoli"
+  "vocabulary": "Voxt, Groq, PortAudio"
 }
 ```
 
-`vocabulary` is optional: names and terms Whisper should spell your way, comma separated. It's sent with each recording, cut to Groq's 896-byte limit.
+`vocabulary` is optional: names and terms Whisper should spell your way, comma separated. It's sent with each recording, cut to 896 bytes to stay under Whisper's prompt limit.
 
 The key is picked up on your next recording, so you don't have to restart. A changed hotkey needs a restart.
 
