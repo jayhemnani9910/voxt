@@ -3,8 +3,9 @@
 
 # Build configuration
 BINARY_NAME := voxt
-# From the git tag, without its "v" (a .deb version must start with a digit)
-VERSION := $(patsubst v%,%,$(shell git describe --tags --always --dirty 2>/dev/null || echo dev))
+# From the git tag, without its "v" (a .deb version must start with a digit,
+# so no bare commit hash or "dev" when there is no tag)
+VERSION := $(patsubst v%,%,$(shell git describe --tags --dirty 2>/dev/null || echo 0.0.0-dev))
 BUILD_DIR := build
 INSTALL_DIR := /usr/local/bin
 CONFIG_DIR := $(HOME)/.config/voxt
