@@ -14,11 +14,11 @@ import (
 
 // fakeGroq answers both Groq endpoints without touching the network.
 type fakeGroq struct {
-	whisperText string
-	llamaStatus int
-	llamaReply  string
-	llamaInput  string
-	llamaCalls  int
+	whisperText  string
+	formatStatus int
+	formatReply  string
+	formatInput  string
+	formatCalls  int
 }
 
 func (f *fakeGroq) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -27,19 +27,19 @@ func (f *fakeGroq) RoundTrip(req *http.Request) (*http.Response, error) {
 		return response(http.StatusOK, string(body)), nil
 	}
 
-	f.llamaCalls++
+	f.formatCalls++
 	var chat ChatRequest
 	if err := json.NewDecoder(req.Body).Decode(&chat); err != nil {
 		return nil, err
 	}
-	f.llamaInput = chat.Messages[len(chat.Messages)-1].Content
+	f.formatInput = chat.Messages[len(chat.Messages)-1].Content
 	var reply ChatResponse
 	reply.Choices = make([]struct {
 		Message ChatMessage `json:"message"`
 	}, 1)
-	reply.Choices[0].Message.Content = f.llamaReply
+	reply.Choices[0].Message.Content = f.formatReply
 	body, _ := json.Marshal(reply)
-	return response(f.llamaStatus, string(body)), nil
+	return response(f.formatStatus, string(body)), nil
 }
 
 func response(status int, body string) *http.Response {
@@ -53,7 +53,7 @@ func response(status int, body string) *http.Response {
 func setup(t *testing.T, fake *fakeGroq) (*Transcriber, string) {
 	t.Helper()
 
-	// formatWithLlama builds its own client, which uses the default transport.
+	// formatText uses formatClient, which uses the default transport.
 	orig := http.DefaultTransport
 	http.DefaultTransport = fake
 	t.Cleanup(func() { http.DefaultTransport = orig })
@@ -68,37 +68,24 @@ func setup(t *testing.T, fake *fakeGroq) (*Transcriber, string) {
 	return tr, audio
 }
 
-func TestTranscribeReturnsLlamaOutput(t *testing.T) {
-	fake := &fakeGroq{whisperText: "kem cho", llamaStatus: http.StatusOK, llamaReply: "kem cho\n---\nHow are you"}
+func TestTranscribeReturnsFormattedOutput(t *testing.T) {
+	fake := &fakeGroq{whisperText: "kem cho", formatStatus: http.StatusOK, formatReply: "kem cho\n---\nHow are you"}
 	tr, audio := setup(t, fake)
 
 	got, err := tr.Transcribe(audio)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != fake.llamaReply {
-		t.Errorf("got %q, want %q", got, fake.llamaReply)
+	if got != fake.formatReply {
+		t.Errorf("got %q, want %q", got, fake.formatReply)
 	}
-	if !strings.Contains(fake.llamaInput, "kem cho") {
-		t.Errorf("Whisper text was not sent to Llama: %q", fake.llamaInput)
-	}
-}
-
-func TestTranscribeKeepsWhisperTextWhenLlamaFails(t *testing.T) {
-	fake := &fakeGroq{whisperText: "hello", llamaStatus: http.StatusInternalServerError}
-	tr, audio := setup(t, fake)
-
-	got, err := tr.Transcribe(audio)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "hello" {
-		t.Errorf("got %q, want the Whisper text", got)
+	if !strings.Contains(fake.formatInput, "kem cho") {
+		t.Errorf("Whisper text was not sent to the format model: %q", fake.formatInput)
 	}
 }
 
-func TestTranscribeKeepsWhisperTextWhenLlamaIsEmpty(t *testing.T) {
-	fake := &fakeGroq{whisperText: "hello", llamaStatus: http.StatusOK, llamaReply: "  "}
+func TestTranscribeKeepsWhisperTextWhenFormatFails(t *testing.T) {
+	fake := &fakeGroq{whisperText: "hello", formatStatus: http.StatusInternalServerError}
 	tr, audio := setup(t, fake)
 
 	got, err := tr.Transcribe(audio)
@@ -110,15 +97,28 @@ func TestTranscribeKeepsWhisperTextWhenLlamaIsEmpty(t *testing.T) {
 	}
 }
 
-func TestTranscribeSkipsLlamaForSilence(t *testing.T) {
+func TestTranscribeKeepsWhisperTextWhenFormatIsEmpty(t *testing.T) {
+	fake := &fakeGroq{whisperText: "hello", formatStatus: http.StatusOK, formatReply: "  "}
+	tr, audio := setup(t, fake)
+
+	got, err := tr.Transcribe(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "hello" {
+		t.Errorf("got %q, want the Whisper text", got)
+	}
+}
+
+func TestTranscribeSkipsFormatForSilence(t *testing.T) {
 	fake := &fakeGroq{whisperText: " "}
 	tr, audio := setup(t, fake)
 
 	if _, err := tr.Transcribe(audio); err != nil {
 		t.Fatal(err)
 	}
-	if fake.llamaCalls != 0 {
-		t.Errorf("Llama called %d times for empty text", fake.llamaCalls)
+	if fake.formatCalls != 0 {
+		t.Errorf("Format model called %d times for empty text", fake.formatCalls)
 	}
 }
 
@@ -157,7 +157,7 @@ func (v *verboseWhisper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := json.NewDecoder(req.Body).Decode(&chat); err != nil {
 		return nil, err
 	}
-	v.chatInput = chat.Messages[0].Content
+	v.chatInput = chat.Messages[len(chat.Messages)-1].Content
 	return response(http.StatusInternalServerError, ""), nil
 }
 
