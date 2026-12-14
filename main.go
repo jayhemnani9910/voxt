@@ -163,8 +163,6 @@ func (a *App) init() error {
 	}
 	a.database = database
 
-	// Check API key
-
 	// Initialize clipboard
 	if err := clipboard.Init(); err != nil {
 		log.Printf("Clipboard init warning: %v", err)
