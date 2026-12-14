@@ -76,3 +76,40 @@ func TestHotkeyWorksAfterModifierReleased(t *testing.T) {
 		t.Errorf("F9 after Ctrl released: %d callbacks, want 1", n)
 	}
 }
+
+func TestHotkeyIgnoresModifierOnAnotherDevice(t *testing.T) {
+	calls := make(chan struct{}, 10)
+	h, err := NewHotkeyListener("F9", func() { calls <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writers []*os.File
+	for i := 0; i < 2; i++ {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		writers = append(writers, w)
+		h.wg.Add(1)
+		go h.listenDevice(r)
+	}
+
+	send := func(w *os.File, ev inputEvent) {
+		if err := binary.Write(w, binary.LittleEndian, ev); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	send(writers[0], key(29, KEY_PRESS)) // Ctrl down on one keyboard
+	send(writers[1], key(67, KEY_PRESS)) // F9 on the other
+	time.Sleep(150 * time.Millisecond)
+	close(h.stopCh)
+	h.wg.Wait()
+	for _, w := range writers {
+		w.Close()
+	}
+	if n := len(calls); n != 0 {
+		t.Errorf("Ctrl on one device + F9 on another: %d callbacks, want 0", n)
+	}
+}

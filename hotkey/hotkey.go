@@ -56,6 +56,12 @@ type HotkeyListener struct {
 	running     bool
 	lastPress   time.Time
 	lastPressMu sync.Mutex
+
+	// Modifiers held, per device. Checked across all devices: Ctrl on one
+	// keyboard and F9 on another (or on a separate hotkey device) is still
+	// a combo.
+	mods   map[*os.File]map[uint16]bool
+	modsMu sync.Mutex
 }
 
 // modifierKeys are Ctrl, Shift, Alt and Super, left and right. F9 pressed
@@ -252,7 +258,8 @@ func (h *HotkeyListener) listenDevice(device *os.File) {
 
 	eventSize := int(unsafe.Sizeof(inputEvent{}))
 	buffer := make([]byte, eventSize)
-	modsHeld := map[uint16]bool{}
+	// An unplugged keyboard must not leave a modifier stuck down.
+	defer h.dropMods(device)
 
 	for {
 		select {
@@ -282,16 +289,12 @@ func (h *HotkeyListener) listenDevice(device *os.File) {
 			event := (*inputEvent)(unsafe.Pointer(&buffer[0]))
 
 			if event.Type == EV_KEY && modifierKeys[event.Code] {
-				if event.Value == KEY_RELEASE {
-					delete(modsHeld, event.Code)
-				} else {
-					modsHeld[event.Code] = true
-				}
+				h.setMod(device, event.Code, event.Value != KEY_RELEASE)
 				continue
 			}
 
 			// Check if this is our key being pressed on its own
-			if event.Type == EV_KEY && event.Code == h.keyCode && event.Value == KEY_PRESS && len(modsHeld) == 0 {
+			if event.Type == EV_KEY && event.Code == h.keyCode && event.Value == KEY_PRESS && !h.anyModHeld() {
 				// Debounce: ignore if pressed too recently
 				h.lastPressMu.Lock()
 				if time.Since(h.lastPress) < debounceInterval {
@@ -313,4 +316,37 @@ func (h *HotkeyListener) listenDevice(device *os.File) {
 			}
 		}
 	}
+}
+
+func (h *HotkeyListener) setMod(device *os.File, code uint16, down bool) {
+	h.modsMu.Lock()
+	defer h.modsMu.Unlock()
+	if h.mods == nil {
+		h.mods = map[*os.File]map[uint16]bool{}
+	}
+	if h.mods[device] == nil {
+		h.mods[device] = map[uint16]bool{}
+	}
+	if down {
+		h.mods[device][code] = true
+	} else {
+		delete(h.mods[device], code)
+	}
+}
+
+func (h *HotkeyListener) anyModHeld() bool {
+	h.modsMu.Lock()
+	defer h.modsMu.Unlock()
+	for _, held := range h.mods {
+		if len(held) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *HotkeyListener) dropMods(device *os.File) {
+	h.modsMu.Lock()
+	defer h.modsMu.Unlock()
+	delete(h.mods, device)
 }
