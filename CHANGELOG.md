@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Groq errors that won't go away on retry (400, 413) show Groq's message; TLS and proxy errors no longer say "no internet".
 - Chinese, Japanese and Thai text no longer gets spaces added between Whisper segments.
 - With no `XDG_RUNTIME_DIR`, the lock file in /tmp is per user. `make deb` works without a git tag.
+- Quitting with no DBus session bus, or while a transcription finishes, no longer crashes the tray.
 
 ### Removed
 
