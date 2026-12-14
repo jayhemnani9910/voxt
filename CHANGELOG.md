@@ -35,6 +35,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A recording is saved even if the audio stream fails to stop, e.g. after a USB mic is unplugged.
 - A failed clipboard copy no longer says "Transcription Complete", and voxt no longer writes to an X11 clipboard that failed to start (it could panic).
 - `make assets` works again, and `make build` no longer runs `go mod tidy`. The .deb depends on the tray library.
+- Quitting during a transcription no longer shows a "Can't reach Groq" error.
+- A shortcut pressed while voxt starts no longer kills it, and a second Ctrl+C quits even if cleanup hangs.
+- Ctrl held on one keyboard and the hotkey pressed on another counts as a combo.
+- Groq errors that won't go away on retry (400, 413) show Groq's message; TLS and proxy errors no longer say "no internet".
+- Chinese, Japanese and Thai text no longer gets spaces added between Whisper segments.
+- With no `XDG_RUNTIME_DIR`, the lock file in /tmp is per user. `make deb` works without a git tag.
 
 ### Removed
 
