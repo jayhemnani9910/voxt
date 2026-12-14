@@ -2,6 +2,7 @@ package transcribe
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -274,5 +275,30 @@ func TestVocabularyIsCappedForGroq(t *testing.T) {
 	}
 	if !utf8.ValidString(got) {
 		t.Error("prompt was cut inside a character")
+	}
+}
+
+// rejectKey answers Whisper the way Groq does for a bad key.
+type rejectKey struct{}
+
+func (rejectKey) RoundTrip(*http.Request) (*http.Response, error) {
+	return response(http.StatusUnauthorized, `{"error":{"message":"Invalid API Key","type":"invalid_request_error"}}`), nil
+}
+
+func TestTranscribeReturnsAPIError(t *testing.T) {
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranscriber("bad-key")
+	tr.httpClient = &http.Client{Transport: rejectKey{}}
+
+	_, err := tr.Transcribe(audio)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("err = %v, want an *APIError", err)
+	}
+	if apiErr.StatusCode != http.StatusUnauthorized || apiErr.Message != "Invalid API Key" {
+		t.Errorf("got %+v, want 401 with Groq's message", apiErr)
 	}
 }
