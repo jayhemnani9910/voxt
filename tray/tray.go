@@ -1,6 +1,9 @@
 package tray
 
 import (
+	"log"
+	"sync"
+
 	"fyne.io/systray"
 	"github.com/godbus/dbus/v5"
 )
@@ -16,6 +19,11 @@ type Tray struct {
 	onSettings func()
 
 	done chan struct{}
+
+	// systray closes its DBus connection after onExit, and setting an icon
+	// after that panics. A transcription finishing during quit does that.
+	mu     sync.Mutex
+	exited bool
 }
 
 // NewTray creates a new system tray manager
@@ -37,6 +45,13 @@ func (t *Tray) SetOnSettings(callback func()) {
 
 // Run starts the system tray event loop (blocking)
 func (t *Tray) Run(onReady func()) {
+	// With no session bus, systray closes a nil connection on quit and
+	// panics. Recover, so the caller's cleanup still runs.
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("tray: %v", r)
+		}
+	}()
 	systray.Run(func() {
 		t.onReady()
 		if onReady != nil {
@@ -75,7 +90,21 @@ func (t *Tray) onReady() {
 
 // onExit is called when the tray is exiting
 func (t *Tray) onExit() {
+	t.mu.Lock()
+	t.exited = true
+	t.mu.Unlock()
 	close(t.done)
+}
+
+// set shows an icon and tooltip, unless the tray has already exited.
+func (t *Tray) set(icon []byte, tooltip string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.exited {
+		return
+	}
+	systray.SetIcon(icon)
+	systray.SetTooltip(tooltip)
 }
 
 // Quit stops the tray event loop, so Run returns. Safe from any goroutine.
@@ -85,21 +114,18 @@ func (t *Tray) Quit() {
 
 // SetIdle sets the tray to idle state (green icon)
 func (t *Tray) SetIdle() {
-	systray.SetIcon(t.idleIcon)
-	systray.SetTooltip("Voxt - Ready")
+	t.set(t.idleIcon, "Voxt - Ready")
 }
 
 // SetTranscribing shows that a recording is being transcribed. The icon
 // stays idle-colored; the tooltip says why the hotkey does nothing yet.
 func (t *Tray) SetTranscribing() {
-	systray.SetIcon(t.idleIcon)
-	systray.SetTooltip("Voxt - Transcribing...")
+	t.set(t.idleIcon, "Voxt - Transcribing...")
 }
 
 // SetRecording sets the tray to recording state (red icon)
 func (t *Tray) SetRecording() {
-	systray.SetIcon(t.recordingIcon)
-	systray.SetTooltip("Voxt - Recording...")
+	t.set(t.recordingIcon, "Voxt - Recording...")
 }
 
 // HostAvailable reports whether a tray host is listening on the session bus.
