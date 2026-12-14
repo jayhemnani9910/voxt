@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The hotkey is ignored while Ctrl, Shift, Alt or Super is held.
 - CI runs the tests with the race detector.
 - Updated go-sqlite3, dbus, notify, portaudio and the CI actions.
-- Formatting uses `openai/gpt-oss-20b`. Groq shut down `llama-3.1-8b-instant` on 2026-08-16.
+- Formatting uses `openai/gpt-oss-20b`. Groq shut down `llama-3.1-8b-instant` on the free and developer tiers on 2026-08-16.
 - Only Hindi, Gujarati, Urdu or non-Latin text goes to the format model. English skips the second call.
 - The tray uses fyne-io/systray, which talks DBus directly. Building no longer needs libayatana-appindicator3-dev.
 

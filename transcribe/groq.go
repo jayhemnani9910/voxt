@@ -22,8 +22,9 @@ const (
 	groqAPIEndpoint   = "https://api.groq.com/openai/v1/audio/transcriptions"
 	formatAPIEndpoint = "https://api.groq.com/openai/v1/chat/completions"
 	whisperModel      = "whisper-large-v3"
-	// Groq shut down llama-3.1-8b-instant on 2026-08-16 and points to this
-	// model instead: https://console.groq.com/docs/deprecations
+	// Groq shut down llama-3.1-8b-instant (free and developer tiers) on
+	// 2026-08-16 and points to this model instead:
+	// https://console.groq.com/docs/deprecations
 	formatModel = "openai/gpt-oss-20b"
 
 	// Prompt for the format model to transliterate and format transcription
