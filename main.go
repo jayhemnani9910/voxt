@@ -110,17 +110,20 @@ func main() {
 	// instead, so Run returns and cleanup runs.
 	// SIGUSR1 toggles recording, so a desktop shortcut running
 	// `pkill -USR1 -x voxt` works without the input group.
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
+	// Separate channels, so a quit is not dropped while a toggle is busy
+	// playing a beep or stopping the stream.
+	quitCh := make(chan os.Signal, 1)
+	signal.Notify(quitCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
-		for sig := range sigCh {
-			if sig == syscall.SIGUSR1 {
-				app.toggleRecording()
-				continue
-			}
-			log.Printf("Received %v, quitting", sig)
-			app.tray.Quit()
-			return
+		sig := <-quitCh
+		log.Printf("Received %v, quitting", sig)
+		app.tray.Quit()
+	}()
+	toggleCh := make(chan os.Signal, 1)
+	signal.Notify(toggleCh, syscall.SIGUSR1)
+	go func() {
+		for range toggleCh {
+			app.toggleRecording()
 		}
 	}()
 
