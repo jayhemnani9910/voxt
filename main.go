@@ -398,15 +398,14 @@ func (a *App) transcribeAndNotify(audioPath string) {
 
 	// Transcribe with context for cancellation support
 	text, err := a.transcriber.TranscribeWithContext(a.ctx, audioPath)
+	// Quitting cancels the request; that is not a failure to show.
+	if a.ctx.Err() != nil {
+		log.Println("Transcription cancelled: context done")
+		return
+	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
 		a.showError(failureMessage(err))
-		return
-	}
-
-	// Check context after transcription
-	if a.ctx.Err() != nil {
-		log.Println("Transcription cancelled: context done")
 		return
 	}
 
