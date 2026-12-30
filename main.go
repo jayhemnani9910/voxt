@@ -27,6 +27,7 @@ import (
 	"github.com/jayhemnani9910/voxt/notify"
 	"github.com/jayhemnani9910/voxt/transcribe"
 	"github.com/jayhemnani9910/voxt/tray"
+	"github.com/jayhemnani9910/voxt/typing"
 )
 
 //go:embed assets/beep_start.wav assets/beep_stop.wav
@@ -46,6 +47,7 @@ type App struct {
 	transcriber    *transcribe.Transcriber
 	database       *db.DB
 	hotkeyListener *hotkey.HotkeyListener
+	typer          *typing.Typer
 
 	// State. Recordings are transcribed one at a time, in order, so a new one
 	// can start while the last is still at Groq. pending holds the paths of
@@ -476,6 +478,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		}
 		a.config.Vocabulary = cfg.Vocabulary
 		a.config.Language = cfg.Language
+		a.config.TypeText = cfg.TypeText
 	}
 	if a.transcriber != nil {
 		a.transcriber.Prompt = a.config.Vocabulary
@@ -539,6 +542,15 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	}
 	log.Println("Text copied to clipboard")
 
+	if a.config.TypeText {
+		if err := a.typeText(text); err != nil {
+			log.Printf("Typing failed: %v", err)
+			a.showError("Couldn't type the text: " + err.Error() + ". It is on the clipboard.")
+			return true
+		}
+		log.Println("Text typed")
+	}
+
 	// Show notification
 	if a.notifier != nil {
 		go func() {
@@ -548,6 +560,18 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		}()
 	}
 	return true
+}
+
+// typeText types into the focused window.
+func (a *App) typeText(text string) error {
+	if a.typer == nil {
+		dataDir, err := db.DataDir()
+		if err != nil {
+			return err
+		}
+		a.typer = typing.NewTyper(filepath.Join(dataDir, "typing-permission"))
+	}
+	return a.typer.Type(text)
 }
 
 func (a *App) playBeep(beepType string) {

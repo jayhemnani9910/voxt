@@ -23,6 +23,8 @@ type Config struct {
 	Vocabulary string `json:"vocabulary"`
 	// Language is a code like "en" or "gu". Empty lets Whisper detect it.
 	Language string `json:"language"`
+	// TypeText types the text into the focused window, besides copying it.
+	TypeText bool `json:"type_text"`
 }
 
 // DefaultConfig returns a Config with default values
