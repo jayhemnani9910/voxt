@@ -161,7 +161,7 @@ desktop:
 	@echo "Icon=audio-input-microphone" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "Terminal=false" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "Type=Application" >> $(DESKTOP_DIR)/voxt.desktop
-	@echo "Categories=Utility;Audio;" >> $(DESKTOP_DIR)/voxt.desktop
+	@echo "Categories=AudioVideo;Audio;Utility;" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "Keywords=voice;speech;transcription;clipboard;" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "$(GREEN)Created: $(DESKTOP_DIR)/voxt.desktop$(NC)"
 
@@ -237,6 +237,8 @@ clean-all: clean assets-clean
 # Package (for distribution)
 # ============================================================================
 
+GOARCH = $(shell $(GO) env GOARCH)
+
 ## package: Create tarball for distribution
 package: release
 	@mkdir -p $(BUILD_DIR)/voxt-$(VERSION)
@@ -246,38 +248,44 @@ package: release
 	@echo "sudo install -Dm755 voxt /usr/local/bin/voxt" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@echo "echo 'Installed to /usr/local/bin/voxt'" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@chmod +x $(BUILD_DIR)/voxt-$(VERSION)/install.sh
-	@cd $(BUILD_DIR) && tar -czvf voxt-$(VERSION)-linux-amd64.tar.gz voxt-$(VERSION)
-	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt-$(VERSION)-linux-amd64.tar.gz$(NC)"
+	@cd $(BUILD_DIR) && tar -czvf voxt-$(VERSION)-linux-$(GOARCH).tar.gz voxt-$(VERSION)
+	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt-$(VERSION)-linux-$(GOARCH).tar.gz$(NC)"
+
+DEB_ARCH = $(shell dpkg --print-architecture)
 
 ## deb: Create .deb package (requires dpkg-deb)
 deb: release
 	@echo "$(GREEN)Creating .deb package...$(NC)"
-	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN
-	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/local/bin
-	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications
-	@cp $(BINARY_NAME) $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/local/bin/
-	@echo "Package: voxt" > $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Version: $(VERSION)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Section: utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Architecture: amd64" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Depends: libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Maintainer: Local User <local@localhost>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Description: Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo " Press F9 to record, F9 again to stop." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo " Transcribes audio via Groq API and copies to clipboard." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "[Desktop Entry]" > $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Name=Voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Comment=Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Exec=/usr/local/bin/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Icon=audio-input-microphone" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Terminal=false" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Type=Application" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Categories=Utility;Audio;" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@dpkg-deb --build $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64
-	@mv $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64.deb $(BUILD_DIR)/
-	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt_$(VERSION)_amd64.deb$(NC)"
-	@echo "$(YELLOW)Install with: sudo dpkg -i $(BUILD_DIR)/voxt_$(VERSION)_amd64.deb$(NC)"
+	@rm -rf $(BUILD_DIR)/deb
+	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN
+	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/bin
+	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications
+	@install -m755 $(BINARY_NAME) $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/bin/
+	@echo "Package: voxt" > $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Version: $(VERSION)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Section: utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Architecture: $(DEB_ARCH)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Depends: libc6, libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Recommends: pulseaudio-utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Suggests: wtype" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Homepage: https://github.com/jayhemnani9910/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Maintainer: Jay Hemnani <jayhemnani9910@users.noreply.github.com>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Description: Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo " Press F9 to record, F9 again to stop." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo " Transcribes audio via Groq API and copies to clipboard." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "[Desktop Entry]" > $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Name=Voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Comment=Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Exec=/usr/bin/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Icon=audio-input-microphone" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Terminal=false" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Type=Application" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Categories=AudioVideo;Audio;Utility;" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@dpkg-deb --root-owner-group --build $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)
+	@mv $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH).deb $(BUILD_DIR)/
+	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt_$(VERSION)_$(DEB_ARCH).deb$(NC)"
+	@echo "$(YELLOW)Install with: sudo apt install ./$(BUILD_DIR)/voxt_$(VERSION)_$(DEB_ARCH).deb$(NC)"
 
 # ============================================================================
 # Help
