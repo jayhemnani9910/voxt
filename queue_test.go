@@ -194,18 +194,7 @@ func TestTranscribeCommandFindsWhatFailed(t *testing.T) {
 	}
 }
 
-func TestTranscribeCommandForgetsDeletedFiles(t *testing.T) {
-	a := testApp(t, &flakyGroq{})
-	a.rememberUntranscribed(filepath.Join(t.TempDir(), "2026-12-30", "deleted.wav"))
-	if code := transcribeCommand(nil); code != 1 {
-		t.Errorf("exit code %d, want 1", code)
-	}
-	if left, err := a.database.Untranscribed(); err != nil || len(left) != 0 {
-		t.Errorf("still untranscribed: %v, %v", left, err)
-	}
-}
-
-func TestTranscribeCommandKeepsWhatIsOnAMissingDrive(t *testing.T) {
+func TestTranscribeCommandSkipsWhatIsNotThere(t *testing.T) {
 	groq := &flakyGroq{}
 	groq.ok.Store(true)
 	a := testApp(t, groq)
@@ -219,8 +208,11 @@ func TestTranscribeCommandKeepsWhatIsOnAMissingDrive(t *testing.T) {
 	if err := os.Rename(drive, drive+"-unplugged"); err != nil {
 		t.Fatal(err)
 	}
-	if code := transcribeCommand(nil); code != 1 {
-		t.Errorf("without the drive: exit code %d, want 1", code)
+	if code := transcribeCommand(nil); code != 0 {
+		t.Errorf("without the drive: exit code %d, want 0", code)
+	}
+	if left, err := a.database.Untranscribed(); err != nil || len(left) != 1 {
+		t.Errorf("forgot it without the drive: %v, %v", left, err)
 	}
 	if err := os.Rename(drive+"-unplugged", drive); err != nil {
 		t.Fatal(err)
@@ -253,5 +245,21 @@ func TestQuitKeepsWhatHasNoText(t *testing.T) {
 	defer a.mu.Unlock()
 	if len(a.pending) != 2 || a.pending[0] != one || a.pending[1] != two {
 		t.Errorf("pending = %v, want both recordings", a.pending)
+	}
+}
+
+func TestRetryHintOnlyNamesWhatWorks(t *testing.T) {
+	a := testApp(t, &flakyGroq{})
+	memory := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", memory)
+	listed := "/home/me/recordings/one.wav"
+	a.rememberUntranscribed(listed)
+	inMemory := filepath.Join(memory, "voxt-recordings", "two.wav")
+
+	if hint := a.retryHint(listed); !strings.HasSuffix(hint, "run: voxt transcribe") {
+		t.Errorf("listed recording: %q", hint)
+	}
+	if hint := a.retryHint(inMemory); !strings.Contains(hint, "run: voxt transcribe "+inMemory) || !strings.Contains(hint, "log out") {
+		t.Errorf("recording that is not listed and in memory: %q", hint)
 	}
 }

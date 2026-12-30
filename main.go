@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -391,13 +392,20 @@ func (a *App) rememberUntranscribed(audioPath string) {
 	}
 }
 
-// retryHint ends a message about a recording that has no text. voxt transcribe
-// needs the database.
-func (a *App) retryHint() string {
+// retryHint ends a message about a recording that has no text.
+func (a *App) retryHint(audioPath string) string {
 	if a.database == nil {
-		return " The recording is saved."
+		return " The recording is in " + audioPath
 	}
-	return " The recording is saved. To get its text, run: voxt transcribe"
+	hint := " The recording is saved. To get its text, run: voxt transcribe"
+	// On a full disk it may not be in the list, so voxt transcribe needs the name.
+	if paths, err := a.database.Untranscribed(); err != nil || !slices.Contains(paths, audioPath) {
+		hint += " " + audioPath
+	}
+	if audio.InMemory(audioPath) {
+		hint += " (do it before you log out)"
+	}
+	return hint
 }
 
 // forgetUntranscribed undoes rememberUntranscribed.
@@ -527,9 +535,9 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	if a.transcriber == nil {
 		log.Println("No API key configured")
 		if configErr != nil {
-			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + "." + a.retryHint())
+			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + "." + a.retryHint(audioPath))
 		} else {
-			a.showError("No Groq API key yet. Add it in Settings." + a.retryHint())
+			a.showError("No Groq API key yet. Add it in Settings." + a.retryHint(audioPath))
 		}
 		return "", true
 	}
@@ -543,7 +551,7 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		a.showError(strings.TrimSuffix(failureMessage(err), ".") + "." + a.retryHint())
+		a.showError(strings.TrimSuffix(failureMessage(err), ".") + "." + a.retryHint(audioPath))
 		return "", true
 	}
 
@@ -732,7 +740,7 @@ func (a *App) cleanup() {
 	if lost != nil {
 		message = "voxt quit while recording and couldn't save it: " + lost.Error()
 	} else if len(pending) > 0 {
-		message = "voxt quit before it had the text of your last dictation." + a.retryHint()
+		message = "voxt quit before it had the text of your last dictation." + a.retryHint(pending[len(pending)-1])
 	}
 	if message != "" {
 		select {
@@ -813,9 +821,16 @@ func transcribeCommand(paths []string) int {
 		if paths, err = database.Untranscribed(); err != nil {
 			return fail(err)
 		}
-		if len(paths) == 0 {
+		// Never forget one that is not there: its drive may be unplugged.
+		all := len(paths)
+		paths = slices.DeleteFunc(paths, func(path string) bool {
+			_, err := os.Stat(path)
+			return os.IsNotExist(err)
+		})
+		if missing := all - len(paths); missing > 0 {
+			fmt.Fprintf(os.Stderr, "Skipped %d without a text: deleted, or on a drive that is not connected.\n", missing)
+		} else if all == 0 {
 			fmt.Fprintln(os.Stderr, "Every recording has its text. See: voxt history")
-			return 0
 		}
 	}
 
@@ -839,12 +854,6 @@ func transcribeFile(transcriber *transcribe.Transcriber, database *db.DB, path s
 		return err
 	}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		// Recordings are in recordings_dir/date/. Without that recordings_dir,
-		// keep it in the list: its drive may only be unplugged.
-		if _, err := os.Stat(filepath.Dir(filepath.Dir(path))); err != nil {
-			return errors.New("the recordings folder is not there")
-		}
-		database.MarkTranscribed(path) // deleted, so there is nothing to wait for
 		return errors.New("no such file")
 	}
 	text, err := transcriber.Transcribe(path)

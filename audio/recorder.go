@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -266,8 +267,8 @@ func (r *Recorder) Stop() (string, error) {
 	// Say, a drive that is not mounted, or a full disk. Don't lose what the
 	// user said: the last folder is in memory, enough to get the text.
 	dirs := []string{r.recordingsDir, expandHome(FallbackDir)}
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		dirs = append(dirs, filepath.Join(dir, "voxt-recordings"))
+	if dir := memoryDir(); dir != "" {
+		dirs = append(dirs, dir)
 	}
 	var firstErr error
 	for _, dir := range dirs {
@@ -286,6 +287,21 @@ func (r *Recorder) Stop() (string, error) {
 // FallbackDir takes recordings when the configured folder can't. It is voxt's
 // own, so it works when ~/recordings is the one that is broken.
 const FallbackDir = "~/.local/share/voxt/recordings"
+
+// memoryDir is a folder that is gone after logout, or "" without one.
+func memoryDir() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "voxt-recordings")
+}
+
+// InMemory reports whether a recording will be gone after logout.
+func InMemory(path string) bool {
+	dir := memoryDir()
+	return dir != "" && strings.HasPrefix(path, dir+"/")
+}
 
 // save writes the recording to dir/name and returns its path.
 func (r *Recorder) save(dir, name string) (string, error) {

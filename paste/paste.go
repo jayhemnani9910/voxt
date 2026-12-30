@@ -44,6 +44,7 @@ func (p *Paster) Paste() error {
 		return errors.New("the desktop still waits for your answer in its permission dialog")
 	}
 	defer p.busy.Unlock()
+	start := time.Now()
 
 	ctx, cancel := context.WithTimeout(context.Background(), MaxWait)
 	defer cancel()
@@ -52,5 +53,5 @@ func (p *Paster) Paste() error {
 	if exec.CommandContext(ctx, "wtype", "-s", "100", "-M", "shift", "-k", "Insert", "-m", "shift").Run() == nil {
 		return nil
 	}
-	return p.pasteWithPortal()
+	return p.pasteWithPortal(start)
 }

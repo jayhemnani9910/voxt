@@ -36,8 +36,7 @@ var (
 
 // pasteWithPortal presses the keys through the RemoteDesktop portal. The first
 // time, the desktop asks the user; after that the saved token answers for them.
-func (p *Paster) pasteWithPortal() error {
-	start := time.Now()
+func (p *Paster) pasteWithPortal(start time.Time) error {
 	if p.refused {
 		return errRefused
 	}
@@ -77,7 +76,7 @@ func (p *Paster) pasteWithPortal() error {
 	if _, err := desktop.request("SelectDevices", portalTimeout, options, session); err != nil {
 		// A damaged token is refused; without one the desktop asks again.
 		if errors.Is(err, errUnsupported) && options["restore_token"].Value() != nil && os.Remove(p.permissionPath) == nil {
-			return p.pasteWithPortal()
+			return p.pasteWithPortal(start)
 		}
 		return err
 	}
