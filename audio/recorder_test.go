@@ -90,3 +90,33 @@ func TestDuration(t *testing.T) {
 		t.Errorf("full recording = %v, want 10m", got)
 	}
 }
+
+func TestSaveKeepsItInMemoryWhenTheDiskIsFull(t *testing.T) {
+	home, memory := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_RUNTIME_DIR", memory)
+	blocked := filepath.Join(home, "file")
+	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Neither ~/recordings nor voxt's own folder can be made.
+	if err := os.WriteFile(filepath.Join(home, ".local"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Recorder{
+		recordingsDir: filepath.Join(blocked, "rec"),
+		buffer:        []int16{1, 2, 3},
+		recording:     true,
+		done:          make(chan struct{}),
+		stopChan:      make(chan struct{}),
+	}
+	close(r.done)
+
+	path, err := r.Stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(path, memory) {
+		t.Errorf("saved as %s, want it under %s", path, memory)
+	}
+}

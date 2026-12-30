@@ -64,9 +64,6 @@ type App struct {
 	configProblem string
 }
 
-// retryHint ends a message about a recording that has no text.
-const retryHint = " The recording is saved. To get its text, run: voxt transcribe"
-
 const usage = `Usage:
   voxt                 run the tray app
   voxt history [N]     print the last N transcriptions (default 20)
@@ -175,9 +172,9 @@ func (a *App) init() error {
 	a.config = cfg
 
 	// Initialize database
-	database, err := db.Init()
-	if err != nil {
-		log.Printf("Database init warning: %v", err)
+	database, dbErr := db.Init()
+	if dbErr != nil {
+		log.Printf("Database init warning: %v", dbErr)
 	}
 	a.database = database
 
@@ -195,6 +192,10 @@ func (a *App) init() error {
 	} else if cfg.GroqAPIKey == "" {
 		log.Println("No API key configured - set it in settings")
 		a.showError("No Groq API key yet. Add it in Settings (" + configPathForUser() + ").")
+	}
+
+	if dbErr != nil {
+		a.showError("Can't open ~/.local/share/voxt/history.db, so voxt history won't get your dictations: " + dbErr.Error())
 	}
 
 	// Initialize transcriber
@@ -317,7 +318,7 @@ func (a *App) monitorRecorderErrors() {
 		case err := <-a.recorder.ErrChan:
 			if err != nil {
 				log.Printf("Recorder error: %v", err)
-				message := "Recording error: " + err.Error()
+				message := "The microphone went away, so the recording stopped. The text up to there is on the way."
 				if errors.Is(err, audio.ErrMaxDuration) {
 					message = "Stopped after 10 minutes, the longest a recording can be. Its text is on the way."
 				}
@@ -388,6 +389,15 @@ func (a *App) rememberUntranscribed(audioPath string) {
 	if err := a.database.AddUntranscribed(audioPath); err != nil {
 		log.Printf("Failed to remember %s: %v", audioPath, err)
 	}
+}
+
+// retryHint ends a message about a recording that has no text. voxt transcribe
+// needs the database.
+func (a *App) retryHint() string {
+	if a.database == nil {
+		return " The recording is saved."
+	}
+	return " The recording is saved. To get its text, run: voxt transcribe"
 }
 
 // forgetUntranscribed undoes rememberUntranscribed.
@@ -468,7 +478,7 @@ func (a *App) stopRecording() {
 	audioPath, err := a.recorder.Stop()
 	if err != nil {
 		log.Printf("Recording stop failed: %v", err)
-		a.showError("Failed to save recording: " + err.Error())
+		a.showError("This dictation is lost, it could not be saved: " + err.Error())
 	} else {
 		log.Printf("Audio saved: %s", audioPath)
 		a.enqueue(audioPath)
@@ -517,9 +527,9 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	if a.transcriber == nil {
 		log.Println("No API key configured")
 		if configErr != nil {
-			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + "." + retryHint)
+			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + "." + a.retryHint())
 		} else {
-			a.showError("No Groq API key yet. Add it in Settings." + retryHint)
+			a.showError("No Groq API key yet. Add it in Settings." + a.retryHint())
 		}
 		return "", true
 	}
@@ -533,7 +543,7 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		a.showError(strings.TrimSuffix(failureMessage(err), ".") + "." + retryHint)
+		a.showError(strings.TrimSuffix(failureMessage(err), ".") + "." + a.retryHint())
 		return "", true
 	}
 
@@ -722,7 +732,7 @@ func (a *App) cleanup() {
 	if lost != nil {
 		message = "voxt quit while recording and couldn't save it: " + lost.Error()
 	} else if len(pending) > 0 {
-		message = "voxt quit before it had the text of your last dictation." + retryHint
+		message = "voxt quit before it had the text of your last dictation." + a.retryHint()
 	}
 	if message != "" {
 		select {
@@ -835,7 +845,7 @@ func transcribeFile(transcriber *transcribe.Transcriber, database *db.DB, path s
 			return errors.New("the recordings folder is not there")
 		}
 		database.MarkTranscribed(path) // deleted, so there is nothing to wait for
-		return errors.New("the file is gone")
+		return errors.New("no such file")
 	}
 	text, err := transcriber.Transcribe(path)
 	if err != nil {

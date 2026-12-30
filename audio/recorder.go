@@ -263,13 +263,24 @@ func (r *Recorder) Stop() (string, error) {
 	// Milliseconds, so a quick second recording can't replace the first.
 	now := time.Now()
 	name := filepath.Join(now.Format("2006-01-02"), "audio_"+now.Format("150405.000")+".wav")
-	filePath, err := r.save(r.recordingsDir, name)
-	if err != nil {
-		// Say, a drive that is not mounted. Don't lose what the user said.
-		log.Printf("Saving in %s failed: %v", r.recordingsDir, err)
-		filePath, err = r.save(expandHome(FallbackDir), name)
+	// Say, a drive that is not mounted, or a full disk. Don't lose what the
+	// user said: the last folder is in memory, enough to get the text.
+	dirs := []string{r.recordingsDir, expandHome(FallbackDir)}
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		dirs = append(dirs, filepath.Join(dir, "voxt-recordings"))
 	}
-	return filePath, err
+	var firstErr error
+	for _, dir := range dirs {
+		filePath, err := r.save(dir, name)
+		if err == nil {
+			return filePath, nil
+		}
+		log.Printf("Saving in %s failed: %v", dir, err)
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return "", firstErr
 }
 
 // FallbackDir takes recordings when the configured folder can't. It is voxt's

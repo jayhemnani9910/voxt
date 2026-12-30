@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 )
@@ -105,6 +106,12 @@ func describeJSONError(data []byte, err error) error {
 	}
 	offset = min(offset, int64(len(data)))
 	line := 1 + bytes.Count(data[:offset], []byte("\n"))
+	if typeErr != nil {
+		want := map[reflect.Kind]string{reflect.String: "text in quotes", reflect.Bool: "true or false, without quotes"}[typeErr.Type.Kind()]
+		if want != "" {
+			return fmt.Errorf("line %d: %s has to be %s", line, typeErr.Field, want)
+		}
+	}
 	return fmt.Errorf("line %d: %w", line, err)
 }
 

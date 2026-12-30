@@ -119,6 +119,7 @@ func TestLoadSaysWhichLineIsBroken(t *testing.T) {
 		{"missing comma", "{\n  \"groq_api_key\": \"k\"\n  \"hotkey\": \"F9\"\n}", "line 3"},
 		{"missing quote", "{\n  \"groq_api_key\": \"k,\n  \"hotkey\": \"F9\"\n}", "line 2"},
 		{"wrong type", "{\n  \"hotkey\": 9\n}", "line 2"},
+		{"quoted bool", "{\n  \"auto_paste\": \"true\"\n}", "line 2: auto_paste has to be true or false"},
 		{"empty file", "", "line 1"},
 	}
 	for _, tt := range tests {
