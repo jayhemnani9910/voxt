@@ -2,6 +2,9 @@ package notify
 
 import (
 	"log"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/esiqveland/notify"
 	"github.com/godbus/dbus/v5"
@@ -53,6 +56,19 @@ func truncateUTF8(s string, maxRunes int) string {
 	return string(runes[:maxRunes]) + "..."
 }
 
+// markupEscaper leaves quotes alone: GNOME shows "&#39;" as it is.
+var markupEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// plain keeps a desktop that reads markup in notifications from taking a
+// dictated "<" or "&" for some.
+func (n *Notifier) plain(text string) string {
+	caps, err := n.notifier.GetCapabilities()
+	if err != nil || !slices.Contains(caps, "body-markup") {
+		return text
+	}
+	return markupEscaper.Replace(text)
+}
+
 // ShowTranscription shows a notification with the transcribed text
 // The notification auto-dismisses after 3 seconds
 func (n *Notifier) ShowTranscription(text string) error {
@@ -62,8 +78,8 @@ func (n *Notifier) ShowTranscription(text string) error {
 	notification := notify.Notification{
 		AppName:       "Voxt",
 		Summary:       "Transcription Complete",
-		Body:          displayText,
-		ExpireTimeout: 3000, // 3 seconds
+		Body:          n.plain(displayText),
+		ExpireTimeout: 3 * time.Second,
 	}
 
 	_, err := n.notifier.SendNotification(notification)
@@ -80,9 +96,9 @@ func (n *Notifier) ShowTranscription(text string) error {
 func (n *Notifier) ShowError(message string) error {
 	notification := notify.Notification{
 		AppName:       "Voxt",
-		Summary:       "Error",
-		Body:          message,
-		ExpireTimeout: 5000, // 5 seconds for errors
+		Summary:       "Voxt", // not all of them are errors
+		Body:          n.plain(message),
+		ExpireTimeout: 10 * time.Second, // some name a command to run
 	}
 
 	_, err := n.notifier.SendNotification(notification)

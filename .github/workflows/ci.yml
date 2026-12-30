@@ -8,12 +8,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Install system libraries
-        run: sudo apt-get update && sudo apt-get install -y portaudio19-dev libayatana-appindicator3-dev libx11-dev
+        run: sudo apt-get update && sudo apt-get install -y portaudio19-dev
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
@@ -21,4 +21,4 @@ jobs:
       - name: Build
         run: go build ./...
       - name: Test
-        run: go test ./...
+        run: go test -race ./...

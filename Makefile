@@ -3,7 +3,9 @@
 
 # Build configuration
 BINARY_NAME := voxt
-VERSION := 1.0.0
+# From the git tag, without its "v" (a .deb version must start with a digit,
+# so no bare commit hash or "dev" when there is no tag)
+VERSION := $(patsubst v%,%,$(shell git describe --tags --dirty 2>/dev/null || echo 0.0.0-dev))
 BUILD_DIR := build
 INSTALL_DIR := /usr/local/bin
 CONFIG_DIR := $(HOME)/.config/voxt
@@ -21,10 +23,10 @@ SRC := $(shell find . -name '*.go' -type f)
 ASSETS := $(wildcard assets/*.png assets/*.wav)
 
 # Colors for output
-GREEN := \033[0;32m
-YELLOW := \033[0;33m
-RED := \033[0;31m
-NC := \033[0m # No Color
+GREEN := $(shell printf '\033[0;32m')
+YELLOW := $(shell printf '\033[0;33m')
+RED := $(shell printf '\033[0;31m')
+NC := $(shell printf '\033[0m')
 
 .PHONY: all build release debug clean install uninstall run deps check assets help desktop autostart
 
@@ -36,26 +38,26 @@ all: build
 # ============================================================================
 
 ## build: Build the application (default)
-build: deps assets
+build: assets
 	@echo "$(GREEN)Building $(BINARY_NAME)...$(NC)"
-	$(GO) build $(GOFLAGS) -o $(BINARY_NAME) .
+	$(GO) build $(GOFLAGS) -ldflags="-X main.Version=$(VERSION)" -o $(BINARY_NAME) .
 	@echo "$(GREEN)Build complete: ./$(BINARY_NAME)$(NC)"
 
 ## release: Build optimized release binary
-release: deps assets
+release: assets
 	@echo "$(GREEN)Building release $(BINARY_NAME) v$(VERSION)...$(NC)"
 	$(GO) build $(GOFLAGS) -ldflags="$(LDFLAGS)" -o $(BINARY_NAME) .
 	@ls -lh $(BINARY_NAME)
 	@echo "$(GREEN)Release build complete: ./$(BINARY_NAME)$(NC)"
 
 ## debug: Build with debug symbols
-debug: deps assets
+debug: assets
 	@echo "$(YELLOW)Building debug $(BINARY_NAME)...$(NC)"
 	$(GO) build $(GOFLAGS) -gcflags="all=-N -l" -o $(BINARY_NAME) .
 	@echo "$(YELLOW)Debug build complete: ./$(BINARY_NAME)$(NC)"
 
 ## build-dir: Build into build directory
-build-dir: deps assets
+build-dir: assets
 	@mkdir -p $(BUILD_DIR)
 	$(GO) build $(GOFLAGS) -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) .
 	@echo "$(GREEN)Built: $(BUILD_DIR)/$(BINARY_NAME)$(NC)"
@@ -74,17 +76,15 @@ deps:
 check:
 	@echo "$(GREEN)Checking system requirements...$(NC)"
 	@echo -n "Go: " && $(GO) version || (echo "$(RED)Go not found$(NC)" && exit 1)
+	@v=$$($(GO) env GOVERSION | sed 's/^go//'); [ "$$(printf '1.21\n%s\n' "$$v" | sort -V | head -1)" = 1.21 ] || \
+		(echo "$(RED)Go $$v is too old, voxt needs 1.21 or newer$(NC)" && exit 1)
+	@echo -n "C compiler: " && (command -v $$($(GO) env CC) >/dev/null && echo "OK") || \
+		(echo "$(RED)Missing. Install: sudo apt install gcc$(NC)" && exit 1)
 	# PortAudio package names vary by distro:
-	#   Ubuntu 25.10+: portaudio19-dev
-	#   Ubuntu 24.04:  libportaudio-dev
-	#   Fedora:        portaudio-devel
+	#   Debian, Ubuntu: portaudio19-dev
+	#   Fedora:         portaudio-devel
 	@echo -n "PortAudio: " && (pkg-config --exists portaudio-2.0 && echo "OK") || \
 		(echo "$(RED)Missing. Install: sudo apt install portaudio19-dev$(NC)" && exit 1)
-	# AppIndicator for system tray:
-	#   Ubuntu: libayatana-appindicator3-dev
-	#   Fedora: libayatana-appindicator-gtk3-devel
-	@echo -n "AppIndicator: " && (pkg-config --exists ayatana-appindicator3-0.1 && echo "OK") || \
-		(echo "$(RED)Missing. Install: sudo apt install libayatana-appindicator3-dev$(NC)" && exit 1)
 	@echo -n "Input group: " && (groups | grep -q input && echo "OK") || \
 		(echo "$(YELLOW)Warning: User not in input group. Run: sudo usermod -a -G input $$USER$(NC)")
 	@echo "$(GREEN)All checks passed$(NC)"
@@ -96,30 +96,10 @@ check:
 ## assets: Generate asset files if missing
 assets: assets/icon_idle.png assets/icon_recording.png assets/beep_start.wav assets/beep_stop.wav
 
-assets/icon_idle.png assets/icon_recording.png assets/beep_start.wav assets/beep_stop.wav:
+# One run of cmd/genassets makes all four files (grouped target, GNU make 4.3+).
+assets/icon_idle.png assets/icon_recording.png assets/beep_start.wav assets/beep_stop.wav &:
 	@echo "$(YELLOW)Generating assets...$(NC)"
-	@mkdir -p assets
-	@python3 -c "\
-import struct, zlib, math, os;\
-os.makedirs('assets', exist_ok=True);\
-def wav(f,freq):\
- sr,d,ns=16000,0.1,1600;\
- ss=[int(math.sin(2*math.pi*freq*i/sr)*((min(i,ns-i,160)/160) if i<160 or i>ns-160 else 1)*16383) for i in range(ns)];\
- open(f,'wb').write(b'RIFF'+struct.pack('<I',3236)+b'WAVEfmt '+struct.pack('<IHHIIHH',16,1,1,sr,sr*2,2,16)+b'data'+struct.pack('<I',3200)+b''.join(struct.pack('<h',s) for s in ss));\
-def png(f,r,g,b):\
- sz,rd=22,10.0;\
- d=b'';\
- for y in range(sz):\
-  d+=b'\\x00';\
-  for x in range(sz):\
-   dx,dy=x-11+.5,y-11+.5;dst=math.sqrt(dx*dx+dy*dy);\
-   d+=bytes([r,g,b,int(255*(rd-dst)) if rd-1<dst<=rd else 255 if dst<=rd else 0]);\
- c=zlib.compress(d,9);\
- def ch(t,data):crc=zlib.crc32(t+data)&0xffffffff;return struct.pack('>I',len(data))+t+data+struct.pack('>I',crc);\
- open(f,'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+ch(b'IHDR',struct.pack('>IIBBBBB',sz,sz,8,6,0,0,0))+ch(b'IDAT',c)+ch(b'IEND',b''));\
-wav('assets/beep_start.wav',880);wav('assets/beep_stop.wav',440);\
-png('assets/icon_idle.png',0,200,0);png('assets/icon_recording.png',200,0,0);\
-print('Assets generated')"
+	$(GO) run ./cmd/genassets
 
 ## assets-clean: Remove generated assets
 assets-clean:
@@ -156,19 +136,19 @@ install-user: release
 ## uninstall: Remove installed binary
 uninstall:
 	@echo "$(RED)Uninstalling $(BINARY_NAME)...$(NC)"
-	@sudo rm -f $(INSTALL_DIR)/$(BINARY_NAME)
 	@rm -f $(HOME)/.local/bin/$(BINARY_NAME)
 	@rm -f $(DESKTOP_DIR)/voxt.desktop
 	@rm -f $(AUTOSTART_DIR)/voxt.desktop
+	@sudo rm -f $(INSTALL_DIR)/$(BINARY_NAME)
 	@echo "$(GREEN)Uninstalled$(NC)"
 	@echo "$(YELLOW)Config remains at: $(CONFIG_DIR)$(NC)"
-	@echo "$(YELLOW)Recordings remain at: ~/recordings$(NC)"
+	@echo "$(YELLOW)Recordings remain at: ~/recordings, the history at: ~/.local/share/voxt$(NC)"
 
 ## uninstall-all: Remove everything including config
 uninstall-all: uninstall
-	@echo "$(RED)Removing config and recordings...$(NC)"
+	@echo "$(RED)Removing config...$(NC)"
 	@rm -rf $(CONFIG_DIR)
-	@echo "$(YELLOW)Recordings at ~/recordings NOT removed (manual cleanup required)$(NC)"
+	@echo "$(YELLOW)NOT removed: recordings in ~/recordings, and the history in ~/.local/share/voxt$(NC)"
 
 # ============================================================================
 # Desktop Integration
@@ -185,7 +165,7 @@ desktop:
 	@echo "Icon=audio-input-microphone" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "Terminal=false" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "Type=Application" >> $(DESKTOP_DIR)/voxt.desktop
-	@echo "Categories=Utility;Audio;" >> $(DESKTOP_DIR)/voxt.desktop
+	@echo "Categories=AudioVideo;Audio;Utility;" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "Keywords=voice;speech;transcription;clipboard;" >> $(DESKTOP_DIR)/voxt.desktop
 	@echo "$(GREEN)Created: $(DESKTOP_DIR)/voxt.desktop$(NC)"
 
@@ -261,48 +241,55 @@ clean-all: clean assets-clean
 # Package (for distribution)
 # ============================================================================
 
+GOARCH = $(shell $(GO) env GOARCH)
+
 ## package: Create tarball for distribution
 package: release
 	@mkdir -p $(BUILD_DIR)/voxt-$(VERSION)
 	@cp $(BINARY_NAME) $(BUILD_DIR)/voxt-$(VERSION)/
 	@cp README.md $(BUILD_DIR)/voxt-$(VERSION)/ 2>/dev/null || true
-	@cp AGENT.md $(BUILD_DIR)/voxt-$(VERSION)/ 2>/dev/null || true
 	@echo "#!/bin/bash" > $(BUILD_DIR)/voxt-$(VERSION)/install.sh
-	@echo "sudo install -Dm755 voxt /usr/local/bin/voxt" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
-	@echo "echo 'Installed to /usr/local/bin/voxt'" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
+	@echo 'cd "$$(dirname "$$0")" && sudo install -Dm755 voxt /usr/local/bin/voxt &&' >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
+	@echo "echo 'Installed to /usr/local/bin/voxt. It needs PortAudio: libportaudio2 on Debian and Ubuntu, portaudio on Fedora'" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@chmod +x $(BUILD_DIR)/voxt-$(VERSION)/install.sh
-	@cd $(BUILD_DIR) && tar -czvf voxt-$(VERSION)-linux-amd64.tar.gz voxt-$(VERSION)
-	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt-$(VERSION)-linux-amd64.tar.gz$(NC)"
+	@cd $(BUILD_DIR) && tar -czvf voxt-$(VERSION)-linux-$(GOARCH).tar.gz voxt-$(VERSION)
+	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt-$(VERSION)-linux-$(GOARCH).tar.gz$(NC)"
+
+DEB_ARCH = $(shell dpkg --print-architecture)
 
 ## deb: Create .deb package (requires dpkg-deb)
 deb: release
 	@echo "$(GREEN)Creating .deb package...$(NC)"
-	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN
-	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/local/bin
-	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications
-	@cp $(BINARY_NAME) $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/local/bin/
-	@echo "Package: voxt" > $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Version: $(VERSION)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Section: utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Architecture: amd64" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Depends: libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Maintainer: Local User <local@localhost>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "Description: Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo " Press F9 to record, F9 again to stop." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo " Transcribes audio via Groq API and copies to clipboard." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/DEBIAN/control
-	@echo "[Desktop Entry]" > $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Name=Voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Comment=Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Exec=/usr/local/bin/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Icon=audio-input-microphone" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Terminal=false" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Type=Application" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@echo "Categories=Utility;Audio;" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64/usr/share/applications/voxt.desktop
-	@dpkg-deb --build $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64
-	@mv $(BUILD_DIR)/deb/voxt_$(VERSION)_amd64.deb $(BUILD_DIR)/
-	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt_$(VERSION)_amd64.deb$(NC)"
-	@echo "$(YELLOW)Install with: sudo dpkg -i $(BUILD_DIR)/voxt_$(VERSION)_amd64.deb$(NC)"
+	@rm -rf $(BUILD_DIR)/deb
+	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN
+	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/bin
+	@mkdir -p $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications
+	@install -m755 $(BINARY_NAME) $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/bin/
+	@echo "Package: voxt" > $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Version: $(VERSION)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Section: utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Architecture: $(DEB_ARCH)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Depends: libc6, libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Recommends: pulseaudio-utils, pipewire-alsa | libasound2-plugins" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Suggests: wtype" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Homepage: https://github.com/jayhemnani9910/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Maintainer: Jay Hemnani <jayhemnani9910@users.noreply.github.com>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Description: Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo " Press F9 to record, F9 again to stop." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo " Transcribes audio via Groq API and copies to clipboard." >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "[Desktop Entry]" > $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Name=Voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Comment=Voice-to-text clipboard tool" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Exec=/usr/bin/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Icon=audio-input-microphone" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Terminal=false" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Type=Application" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@echo "Categories=AudioVideo;Audio;Utility;" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/usr/share/applications/voxt.desktop
+	@dpkg-deb --root-owner-group --build $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)
+	@mv $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH).deb $(BUILD_DIR)/
+	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt_$(VERSION)_$(DEB_ARCH).deb$(NC)"
+	@echo "$(YELLOW)Install with: sudo apt install ./$(BUILD_DIR)/voxt_$(VERSION)_$(DEB_ARCH).deb$(NC)"
 
 # ============================================================================
 # Help

@@ -1,10 +1,14 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 )
@@ -16,10 +20,16 @@ type Config struct {
 	GroqAPIKey    string `json:"groq_api_key"`
 	Hotkey        string `json:"hotkey"`
 	RecordingsDir string `json:"recordings_dir"`
-	LanguageMode  string `json:"language_mode"`
-	AutoStart     bool   `json:"auto_start"`
-	OverlayX      int    `json:"overlay_x"`
-	OverlayY      int    `json:"overlay_y"`
+	// Vocabulary is sent to Whisper as its prompt: names and terms to spell
+	// right, comma separated.
+	Vocabulary string `json:"vocabulary"`
+	// Language is a code like "en" or "gu". Empty lets Whisper detect it.
+	Language string `json:"language"`
+	// AutoPaste also pastes the text into the focused window.
+	AutoPaste bool `json:"auto_paste"`
+	// DeleteRecordingsAfterDays deletes older recordings that have their text.
+	// 0 keeps them all.
+	DeleteRecordingsAfterDays int `json:"delete_recordings_after_days"`
 }
 
 // DefaultConfig returns a Config with default values
@@ -28,10 +38,6 @@ func DefaultConfig() *Config {
 		GroqAPIKey:    "",
 		Hotkey:        "F9",
 		RecordingsDir: "~/recordings",
-		LanguageMode:  "romanized",
-		AutoStart:     false,
-		OverlayX:      -1,
-		OverlayY:      -1,
 	}
 }
 
@@ -65,29 +71,59 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	// Written by hand, it can be readable by others, and it holds the key.
+	if info, err := os.Stat(configPath); err == nil && info.Mode().Perm()&0077 != 0 {
+		if err := os.Chmod(configPath, 0600); err != nil {
+			log.Printf("Others can read %s: %v", configPath, err)
+		}
+	}
+
 	cfg := DefaultConfig()
 	if err := json.Unmarshal(data, cfg); err != nil {
-		return nil, err
+		return nil, describeJSONError(data, err)
 	}
 
 	// Apply defaults for any missing fields
 	if cfg.Hotkey == "" {
 		cfg.Hotkey = "F9"
 	}
-	if cfg.LanguageMode == "" {
-		cfg.LanguageMode = "romanized"
+
+	if cfg.RecordingsDir == "" {
+		cfg.RecordingsDir = DefaultConfig().RecordingsDir
 	}
-	if cfg.OverlayX == 0 {
-		cfg.OverlayX = -1
-	}
-	if cfg.OverlayY == 0 {
-		cfg.OverlayY = -1
-	}
+	// A key pasted with a space or line break is not a valid header
+	cfg.GroqAPIKey = strings.TrimSpace(cfg.GroqAPIKey)
 
 	// Expand ~ in RecordingsDir
 	cfg.RecordingsDir = ExpandPath(cfg.RecordingsDir)
 
 	return cfg, nil
+}
+
+// describeJSONError adds the line of a mistake in the config file, which
+// people edit by hand.
+func describeJSONError(data []byte, err error) error {
+	var offset int64
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntaxErr):
+		// Counts the character that is wrong, which can be the line break
+		offset = max(syntaxErr.Offset-1, 0)
+	case errors.As(err, &typeErr):
+		offset = typeErr.Offset
+	default:
+		return err
+	}
+	offset = min(offset, int64(len(data)))
+	line := 1 + bytes.Count(data[:offset], []byte("\n"))
+	if typeErr != nil {
+		want := map[reflect.Kind]string{reflect.String: "text in quotes", reflect.Bool: "true or false, without quotes", reflect.Int: "a whole number, without quotes"}[typeErr.Type.Kind()]
+		if want != "" {
+			return fmt.Errorf("line %d: %s has to be %s", line, typeErr.Field, want)
+		}
+	}
+	return fmt.Errorf("line %d: %w", line, err)
 }
 
 // Save writes the configuration to ~/.config/voxt/config.json
@@ -153,47 +189,44 @@ func ExpandPath(path string) string {
 	return filepath.Clean(path)
 }
 
-// SetAutoStart manages the autostart desktop file
-func (c *Config) SetAutoStart(enabled bool) error {
+// SetAutoStart adds or removes the desktop file that starts voxt on login
+func SetAutoStart(enabled bool) error {
 	autostartFile, err := getAutostartPath()
 	if err != nil {
 		return err
 	}
 
-	if enabled {
-		// Create autostart directory if it doesn't exist
-		if err := os.MkdirAll(filepath.Dir(autostartFile), 0755); err != nil {
+	if !enabled {
+		if err := os.Remove(autostartFile); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		return nil
+	}
 
-		// Get executable path
-		execPath, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("failed to get executable path: %w", err)
-		}
-		execPath, err = filepath.EvalSymlinks(execPath)
-		if err != nil {
-			return fmt.Errorf("failed to resolve executable path: %w", err)
-		}
+	// Create autostart directory if it doesn't exist
+	if err := os.MkdirAll(filepath.Dir(autostartFile), 0755); err != nil {
+		return err
+	}
 
-		// Create desktop file
-		desktopContent := fmt.Sprintf(`[Desktop Entry]
+	// Get executable path
+	execPath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("failed to get executable path: %w", err)
+	}
+	execPath, err = filepath.EvalSymlinks(execPath)
+	if err != nil {
+		return fmt.Errorf("failed to resolve executable path: %w", err)
+	}
+
+	// Create desktop file
+	desktopContent := fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=Voxt
 Exec="%s"
 Hidden=false
 X-GNOME-Autostart-enabled=true
 `, desktopExecEscaper.Replace(execPath))
-		if err := os.WriteFile(autostartFile, []byte(desktopContent), 0644); err != nil {
-			return err
-		}
-	} else {
-		// Remove autostart file if it exists
-		os.Remove(autostartFile)
-	}
-
-	c.AutoStart = enabled
-	return c.Save()
+	return os.WriteFile(autostartFile, []byte(desktopContent), 0644)
 }
 
 // getAutostartPath returns the path to the autostart desktop file
@@ -203,14 +236,4 @@ func getAutostartPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".config", "autostart", "voxt.desktop"), nil
-}
-
-// GetAutoStart checks if autostart file exists
-func (c *Config) GetAutoStart() bool {
-	autostartFile, err := getAutostartPath()
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(autostartFile)
-	return err == nil
 }

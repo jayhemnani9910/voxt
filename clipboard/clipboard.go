@@ -1,55 +1,41 @@
 package clipboard
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"strings"
 
 	"golang.design/x/clipboard"
 )
 
-var useWayland bool
-
-// Init initializes the clipboard subsystem.
-// This must be called before any clipboard operations.
-// Returns an error if initialization fails.
-func Init() error {
-	// Check if running on Wayland
-	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		if _, err := exec.LookPath("wl-copy"); err == nil {
-			useWayland = true
-			return nil
-		}
-	}
-
-	// Fall back to X11 clipboard
-	err := clipboard.Init()
-	if err != nil {
-		return fmt.Errorf("failed to initialize clipboard: %w", err)
-	}
-	return nil
-}
-
-// Copy writes the given text to the system clipboard.
+// Copy writes the given text to the system clipboard. voxt has to keep
+// running for the text to stay there.
 // Returns an error if the text is empty or whitespace only.
 func Copy(text string) error {
+	return write(text)
+}
+
+// CopyPrimary writes the text to the primary selection, the one that a
+// middle click and terminals paste.
+func CopyPrimary(text string) error {
+	return write(text, clipboard.FromPrimary())
+}
+
+func write(text string, opts ...clipboard.Option) error {
 	if strings.TrimSpace(text) == "" {
-		return fmt.Errorf("cannot copy empty text to clipboard")
+		return errors.New("cannot copy empty text to clipboard")
 	}
 
-	if useWayland {
-		// Use stdin instead of command line args to handle long text
-		cmd := exec.Command("wl-copy")
-		cmd.Stdin = strings.NewReader(text)
-		return cmd.Run()
+	// Speaks Wayland or X11 itself, whichever the desktop has. GNOME offers
+	// no clipboard access to background apps on Wayland, so it goes through
+	// XWayland there. wl-copy instead takes the focus on GNOME, and hangs
+	// when it can't get it.
+	if err := clipboard.Init(); err != nil {
+		return fmt.Errorf("no clipboard available: %w", err)
 	}
-
-	// X11 clipboard Write returns a channel that can be used to detect when
-	// clipboard ownership is lost, not an error. The write itself is synchronous;
-	// a nil channel means it failed.
-	if clipboard.Write(clipboard.FmtText, []byte(text)) == nil {
-		return fmt.Errorf("x11 clipboard write failed")
+	if _, err := clipboard.Write(context.Background(), clipboard.FmtText, []byte(text), opts...); err != nil {
+		return fmt.Errorf("clipboard write failed: %w", err)
 	}
 	return nil
 }

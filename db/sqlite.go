@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -28,7 +29,7 @@ type DB struct {
 // Init creates and initializes the database
 func Init() (*DB, error) {
 	// Create data directory
-	dataDir, err := getDataDir()
+	dataDir, err := DataDir()
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +37,10 @@ func Init() (*DB, error) {
 	// Owner-only: the history holds every transcription.
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %w", err)
+	}
+	// An early voxt made it readable for everybody.
+	if err := os.Chmod(dataDir, 0700); err != nil {
+		log.Printf("Others may be able to read %s: %v", dataDir, err)
 	}
 
 	dbPath := filepath.Join(dataDir, "history.db")
@@ -46,8 +51,9 @@ func Init() (*DB, error) {
 	}
 
 	conn.SetMaxOpenConns(25)
-	conn.SetMaxIdleConns(5)
-	conn.SetConnMaxLifetime(5 * time.Minute)
+	// The user may delete the file to clear the history. A connection that
+	// stays open would go on writing into the deleted one, without an error.
+	conn.SetMaxIdleConns(0)
 
 	db := &DB{conn: conn, path: dbPath}
 
@@ -59,8 +65,8 @@ func Init() (*DB, error) {
 	return db, nil
 }
 
-// getDataDir returns ~/.local/share/voxt
-func getDataDir() (string, error) {
+// DataDir returns ~/.local/share/voxt
+func DataDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("failed to get home directory: %w", err)
@@ -68,7 +74,8 @@ func getDataDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "voxt"), nil
 }
 
-// migrate creates the database schema
+// migrate creates the database schema. Writes call it too, in case the file
+// was deleted while voxt runs.
 func (db *DB) migrate() error {
 	schema := `
 	CREATE TABLE IF NOT EXISTS transcriptions (
@@ -80,6 +87,10 @@ func (db *DB) migrate() error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_timestamp ON transcriptions(timestamp DESC);
 	CREATE INDEX IF NOT EXISTS idx_text ON transcriptions(text);
+	CREATE TABLE IF NOT EXISTS untranscribed (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		audio_path TEXT NOT NULL UNIQUE
+	);
 	`
 
 	_, err := db.conn.Exec(schema)
@@ -88,6 +99,9 @@ func (db *DB) migrate() error {
 
 // Save stores a new transcription record
 func (db *DB) Save(text, audioPath string, durationMS int64) (*Transcription, error) {
+	if err := db.migrate(); err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
@@ -118,6 +132,73 @@ func (db *DB) Save(text, audioPath string, durationMS int64) (*Transcription, er
 		AudioPath:  audioPath,
 		DurationMS: durationMS,
 	}, nil
+}
+
+// Recent returns up to limit transcriptions, newest first
+func (db *DB) Recent(limit int) ([]Transcription, error) {
+	rows, err := db.conn.Query(
+		"SELECT id, timestamp, text, COALESCE(audio_path, ''), COALESCE(duration_ms, 0) FROM transcriptions ORDER BY id DESC LIMIT ?",
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read history: %w", err)
+	}
+	defer rows.Close()
+
+	var list []Transcription
+	for rows.Next() {
+		var t Transcription
+		if err := rows.Scan(&t.ID, &t.Timestamp, &t.Text, &t.AudioPath, &t.DurationMS); err != nil {
+			return nil, fmt.Errorf("failed to read history: %w", err)
+		}
+		list = append(list, t)
+	}
+	return list, rows.Err()
+}
+
+// AddUntranscribed notes a recording that has no text yet
+func (db *DB) AddUntranscribed(audioPath string) error {
+	if err := db.migrate(); err != nil {
+		return err
+	}
+	_, err := db.conn.Exec("INSERT OR IGNORE INTO untranscribed (audio_path) VALUES (?)", audioPath)
+	return err
+}
+
+// MarkTranscribed removes a recording from the untranscribed ones
+func (db *DB) MarkTranscribed(audioPath string) error {
+	_, err := db.conn.Exec("DELETE FROM untranscribed WHERE audio_path = ?", audioPath)
+	return err
+}
+
+// Untranscribed returns the recordings that have no text yet, oldest first
+func (db *DB) Untranscribed() ([]string, error) {
+	return db.paths("SELECT audio_path FROM untranscribed ORDER BY id")
+}
+
+// paths runs a query for audio paths
+func (db *DB) paths(query string) ([]string, error) {
+	rows, err := db.conn.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the list of recordings: %w", err)
+	}
+	defer rows.Close()
+
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, fmt.Errorf("failed to read the list of recordings: %w", err)
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
+}
+
+// TranscribedRecordings returns the audio files that have their text in the
+// history and are not waiting for one.
+func (db *DB) TranscribedRecordings() ([]string, error) {
+	return db.paths("SELECT DISTINCT audio_path FROM transcriptions WHERE audio_path != '' AND audio_path NOT IN (SELECT audio_path FROM untranscribed)")
 }
 
 // Close closes the database connection

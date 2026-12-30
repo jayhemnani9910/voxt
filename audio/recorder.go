@@ -2,11 +2,14 @@ package audio
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +24,10 @@ const (
 
 	// Max recording duration: 10 minutes (prevents OOM)
 	maxBufferSize = sampleRate * 60 * 10 // ~19MB max
+
+	// A working mic sends something all the time, also in a silent room. A
+	// Bluetooth headset can take a few seconds for its first sound.
+	maxSilentTime = 5 * time.Second
 )
 
 // Global PortAudio initialization (singleton pattern)
@@ -30,12 +37,17 @@ var (
 	paInitErr  error
 )
 
+// ErrMaxDuration ends a recording at the 10 minute cap. What was recorded is
+// kept: call Stop to save it.
+var ErrMaxDuration = errors.New("max recording duration reached (10 minutes)")
+
 // Recorder handles audio recording using PortAudio
 type Recorder struct {
 	recordingsDir string
 	stream        *portaudio.Stream
 	recording     bool
 	buffer        []int16
+	unfinished    *crashCopy // copy of buffer on disk
 	done          chan struct{}
 	recordingMu   sync.Mutex // protects recording flag
 	bufferMu      sync.Mutex // protects buffer
@@ -55,8 +67,11 @@ func initPortAudio() error {
 // NewRecorder creates a new audio recorder
 // recordingsDir: base directory where recordings will be saved (e.g., "~/recordings")
 func NewRecorder(recordingsDir string) (*Recorder, error) {
-	// Expand ~ to home directory
-	recordingsDir = expandHome(recordingsDir)
+	// Absolute, because voxt transcribe runs in another folder.
+	recordingsDir, err := filepath.Abs(expandHome(recordingsDir))
+	if err != nil {
+		return nil, err
+	}
 
 	// Initialize PortAudio (singleton - safe to call multiple times)
 	if err := initPortAudio(); err != nil {
@@ -111,13 +126,16 @@ func (r *Recorder) Start() error {
 	// Open default input device
 	inputBuffer := make([]int16, frameSize)
 
-	stream, err := portaudio.OpenDefaultStream(
-		channels, // input channels
-		0,        // output channels (we're only recording)
-		float64(sampleRate),
-		frameSize,
-		inputBuffer,
-	)
+	stream, err := openStream(inputBuffer)
+	if err != nil {
+		// PortAudio lists the devices only when it starts. A mic plugged in
+		// or a sound server started since then needs a fresh list.
+		log.Printf("No audio stream (%v), looking for devices again", err)
+		portaudio.Terminate()
+		if err = portaudio.Initialize(); err == nil {
+			stream, err = openStream(inputBuffer)
+		}
+	}
 	if err != nil {
 		r.recordingMu.Lock()
 		r.recording = false
@@ -137,21 +155,57 @@ func (r *Recorder) Start() error {
 	// Only assign r.stream AFTER successful stream.Start()
 	r.stream = stream
 
+	r.unfinished = r.startCopy()
+
 	// Start recording in a goroutine
 	go r.record(inputBuffer)
 
 	return nil
 }
 
+// openStream opens the default microphone.
+func openStream(inputBuffer []int16) (*portaudio.Stream, error) {
+	return portaudio.OpenDefaultStream(
+		channels, // input channels
+		0,        // output channels (we're only recording)
+		float64(sampleRate),
+		frameSize,
+		inputBuffer,
+	)
+}
+
 // record continuously reads from the audio stream
 func (r *Recorder) record(inputBuffer []int16) {
 	defer close(r.done)
+	lastSound := time.Now()
 	for {
 		select {
 		case <-r.stopChan:
 			return
 		default:
-			if err := r.stream.Read(); err != nil {
+			// Only read what is there. PipeWire reports no error when the mic
+			// goes away, so Read would wait forever, and closing the stream
+			// under it crashes voxt.
+			available, err := r.stream.AvailableToRead()
+			if err == nil && available < frameSize {
+				if time.Since(lastSound) < maxSilentTime {
+					time.Sleep(10 * time.Millisecond)
+					continue
+				}
+				err = fmt.Errorf("nothing from the microphone for %v", maxSilentTime)
+			}
+			lastSound = time.Now()
+			if err == nil {
+				err = r.stream.Read()
+			}
+			if err == portaudio.InputOverflowed {
+				// A short stall dropped some samples, but the buffer still
+				// holds fresh audio. Ending the recording here lost the rest
+				// of what the user said.
+				log.Println("Audio input overflowed, some samples dropped")
+				err = nil
+			}
+			if err != nil {
 				// Report error to caller instead of silent exit
 				select {
 				case r.ErrChan <- fmt.Errorf("audio device error: %w", err):
@@ -166,7 +220,7 @@ func (r *Recorder) record(inputBuffer []int16) {
 			if len(r.buffer) >= maxBufferSize {
 				r.bufferMu.Unlock()
 				select {
-				case r.ErrChan <- fmt.Errorf("max recording duration reached (10 minutes)"):
+				case r.ErrChan <- ErrMaxDuration:
 				default:
 				}
 				return
@@ -178,7 +232,7 @@ func (r *Recorder) record(inputBuffer []int16) {
 }
 
 // Stop stops recording and saves the audio to a WAV file
-// Returns the path to the saved file
+// Returns the path to the saved file. Call DropCopy once it is listed.
 func (r *Recorder) Stop() (string, error) {
 	r.recordingMu.Lock()
 	if !r.recording {
@@ -201,26 +255,46 @@ func (r *Recorder) Stop() (string, error) {
 		log.Println("Warning: recording goroutine timed out")
 	}
 
-	// Stop and close stream with nil checks
-	var stopErr error
+	// Stop and close the stream. Errors here are only logged: after a device
+	// error (say, a USB mic pulled out) they are expected, and returning
+	// early threw away everything already captured.
 	if r.stream != nil {
 		if err := r.stream.Stop(); err != nil {
-			stopErr = fmt.Errorf("failed to stop audio stream: %w", err)
+			log.Printf("Failed to stop audio stream: %v", err)
 		}
-
 		if err := r.stream.Close(); err != nil {
-			if stopErr != nil {
-				return "", fmt.Errorf("%v; failed to close audio stream: %w", stopErr, err)
-			}
-			return "", fmt.Errorf("failed to close audio stream: %w", err)
+			log.Printf("Failed to close audio stream: %v", err)
 		}
 		r.stream = nil // clear reference
 	}
 
-	if stopErr != nil {
-		return "", stopErr
+	if r.unfinished != nil {
+		r.unfinished.end()
+	}
+	now := time.Now()
+	path, err := r.saveBuffer(now, r.diskDirs())
+	if err == nil {
+		return path, nil
 	}
 
+	// Say, a full disk, which may need the room of the copy. Don't lose what
+	// the user said: the last folder is in memory, enough to get the text.
+	r.DropCopy()
+	dirs := r.diskDirs()
+	if dir := memoryDir(); dir != "" {
+		dirs = append(dirs, dir)
+	}
+	return r.saveBuffer(now, dirs)
+}
+
+// diskDirs are the folders for recordings, best first.
+func (r *Recorder) diskDirs() []string {
+	return []string{r.recordingsDir, expandHome(FallbackDir)}
+}
+
+// saveBuffer writes the recorded audio to a file named after the given time,
+// in the first of the folders that works.
+func (r *Recorder) saveBuffer(now time.Time, dirs []string) (string, error) {
 	// Check for empty buffer before saving WAV
 	r.bufferMu.Lock()
 	bufferLen := len(r.buffer)
@@ -235,27 +309,69 @@ func (r *Recorder) Stop() (string, error) {
 		return "", fmt.Errorf("recording too large for WAV format")
 	}
 
-	// Generate file path: ~/recordings/YYYY-MM-DD/audio_HHMMSS.wav
-	now := time.Now()
-	dateDir := filepath.Join(r.recordingsDir, now.Format("2006-01-02"))
+	// Generate file path: ~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav
+	// Milliseconds, so a quick second recording can't replace the first.
+	name := filepath.Join(now.Format("2006-01-02"), "audio_"+now.Format("150405.000")+".wav")
+	var firstErr error
+	for _, dir := range dirs {
+		filePath, err := r.save(dir, name)
+		if err == nil {
+			return filePath, nil
+		}
+		log.Printf("Saving in %s failed: %v", dir, err)
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return "", firstErr
+}
 
-	// Create date directory if it doesn't exist
+// FallbackDir takes recordings when the configured folder can't. It is voxt's
+// own, so it works when ~/recordings is the one that is broken.
+const FallbackDir = "~/.local/share/voxt/recordings"
+
+// memoryDir is a folder that is gone after logout, or "" without one.
+func memoryDir() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "voxt-recordings")
+}
+
+// InMemory reports whether a recording will be gone after logout.
+func InMemory(path string) bool {
+	dir := memoryDir()
+	return dir != "" && strings.HasPrefix(path, dir+"/")
+}
+
+// save writes the recording to dir/name and returns its path.
+func (r *Recorder) save(dir, name string) (string, error) {
+	filePath := filepath.Join(dir, name)
+
 	// Owner-only: recordings are the user's voice.
-	if err := os.MkdirAll(dateDir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filePath), 0700); err != nil {
 		return "", fmt.Errorf("failed to create recordings directory: %w", err)
 	}
-
-	filename := fmt.Sprintf("audio_%s.wav", now.Format("150405"))
-	filePath := filepath.Join(dateDir, filename)
-
-	// Save the recording as WAV file
 	if err := r.saveWAV(filePath); err != nil {
 		// Clean up partial file on error
 		os.Remove(filePath)
 		return "", fmt.Errorf("failed to save WAV file: %w", err)
 	}
-
 	return filePath, nil
+}
+
+// CheckDir reports why recordings can't be saved in the configured folder.
+func (r *Recorder) CheckDir() error {
+	if err := os.MkdirAll(r.recordingsDir, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(r.recordingsDir, ".voxt-*")
+	if err != nil {
+		return err
+	}
+	file.Close()
+	return os.Remove(file.Name())
 }
 
 // saveWAV writes the recorded audio data to a WAV file with proper RIFF header
@@ -318,14 +434,83 @@ func (r *Recorder) saveWAV(filePath string) error {
 		return err
 	}
 
-	// Write audio data
-	for _, sample := range r.buffer {
-		if err := binary.Write(file, binary.LittleEndian, sample); err != nil {
-			return err
-		}
+	// Write audio data in one call: one write per sample took seconds for a
+	// long recording, all of it after the user pressed stop.
+	if err := binary.Write(file, binary.LittleEndian, r.buffer); err != nil {
+		return err
 	}
+	return file.Sync() // the only copy, and a power cut can come
+}
 
-	return nil
+// wavHeaderSize is the size of the header saveWAV writes.
+const wavHeaderSize = 44
+
+// Duration returns the length of a WAV file written by Stop. Any other audio
+// file is an error.
+func Duration(path string) (time.Duration, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	header := make([]byte, wavHeaderSize)
+	if _, err := io.ReadFull(file, header); err != nil {
+		return 0, fmt.Errorf("not a voxt recording: %w", err)
+	}
+	if string(header[:4]) != "RIFF" || string(header[36:40]) != "data" ||
+		binary.LittleEndian.Uint32(header[28:]) != sampleRate*channels*bitsPerSample/8 {
+		return 0, fmt.Errorf("not a voxt recording: %s", path)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return durationOfSize(info.Size()), nil
+}
+
+// RecordedAt returns when a file was recorded, going by the name Stop gives:
+// 2006-01-02/audio_150405.000.wav, before v0.2.0 without the milliseconds. ok is
+// false for a file that voxt did not record, also for a copy of a recording
+// outside the folders where voxt saves.
+func RecordedAt(path, recordingsDir string) (at time.Time, ok bool) {
+	recordingsDir, err := filepath.Abs(expandHome(recordingsDir)) // like NewRecorder
+	if err != nil {
+		return time.Time{}, false
+	}
+	day := filepath.Dir(path)
+	if dir := filepath.Dir(day); dir != recordingsDir && dir != expandHome(FallbackDir) {
+		return time.Time{}, false
+	}
+	if info, err := os.Lstat(day); err != nil || !info.IsDir() { // a link leads elsewhere
+		return time.Time{}, false
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return time.Time{}, false
+	}
+	name := filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
+	at, err = time.ParseInLocation("2006-01-02/audio_150405.wav", name, time.Local)
+	if err != nil {
+		at, err = time.ParseInLocation("2006-01-02/audio_150405.000.wav", name, time.Local)
+	}
+	if err != nil {
+		return time.Time{}, false
+	}
+	if _, err := Duration(path); err != nil {
+		return time.Time{}, false
+	}
+	return at, true
+}
+
+// durationOfSize works out the length from the file size: every recording
+// has the same header and format.
+func durationOfSize(size int64) time.Duration {
+	const bytesPerSecond = sampleRate * channels * bitsPerSample / 8
+	if size <= wavHeaderSize {
+		return 0
+	}
+	return time.Duration(size-wavHeaderSize) * time.Second / bytesPerSecond
 }
 
 // Close cleans up resources
