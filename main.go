@@ -440,16 +440,29 @@ func (a *App) tellUntranscribed() {
 	a.showError(message)
 }
 
-// quitWithDesktop quits voxt when the Wayland desktop it was started in ends.
-// Sway leaves the programs it started running, and voxt went on recording
-// after the logout.
+// desktopSocket returns the socket of the desktop voxt was started in, or "".
+func desktopSocket() string {
+	if socket := os.Getenv("WAYLAND_DISPLAY"); socket != "" {
+		if filepath.IsAbs(socket) {
+			return socket
+		}
+		return filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), socket)
+	}
+	// ":0" or ":0.0"; with a host in front, as in ssh -X, it is no socket.
+	if display, ok := strings.CutPrefix(os.Getenv("DISPLAY"), ":"); ok {
+		number, _, _ := strings.Cut(display, ".")
+		return "/tmp/.X11-unix/X" + number
+	}
+	return ""
+}
+
+// quitWithDesktop quits voxt when the desktop it was started in ends. Sway and
+// X11 window managers leave the programs they started running, and voxt went on
+// recording after the logout.
 func (a *App) quitWithDesktop() {
-	socket := os.Getenv("WAYLAND_DISPLAY")
+	socket := desktopSocket()
 	if socket == "" {
 		return
-	}
-	if !filepath.IsAbs(socket) {
-		socket = filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), socket)
 	}
 	conn, err := net.Dial("unix", socket)
 	if err != nil {
@@ -974,7 +987,7 @@ func transcribeCommand(paths []string) int {
 		if missing := all - len(paths); missing > 0 {
 			fmt.Fprintf(os.Stderr, "Skipped %d without a text: deleted, or on a drive that is not connected.\n", missing)
 		} else if all == 0 {
-			fmt.Fprintln(os.Stderr, "Every recording has its text. See: voxt history")
+			fmt.Fprintln(os.Stderr, "No recording is waiting for its text. See: voxt history")
 		}
 	}
 
