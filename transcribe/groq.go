@@ -64,7 +64,9 @@ Only output the processed text, nothing else.`
 	initialRetryDelay = 1 * time.Second
 	maxRetryDelay     = 10 * time.Second
 	defaultTimeout    = 300 * time.Second // 5 minutes
-	formatTimeout     = 30 * time.Second  // short text, fast model; covers its retries too
+	answerTimeout     = 60 * time.Second  // from the end of the upload; Groq needs seconds
+	pingTimeout       = 10 * time.Second
+	formatTimeout     = 30 * time.Second // short text, fast model; covers its retries too
 )
 
 // Transcriber handles audio transcription using Groq's Whisper API
@@ -208,10 +210,20 @@ func NewTranscriber(apiKey string) *Transcriber {
 	if apiKey == "" {
 		return nil
 	}
+	// Changing Wi-Fi or closing the lid leaves a connection that never answers.
+	// Give up on it early, so there is time to try again on a new one.
+	transport := http.DefaultTransport
+	if standard, ok := transport.(*http.Transport); ok {
+		standard = standard.Clone()
+		standard.ResponseHeaderTimeout = answerTimeout
+		standard.HTTP2 = &http.HTTP2Config{SendPingTimeout: pingTimeout, PingTimeout: pingTimeout}
+		transport = standard
+	}
 	return &Transcriber{
 		apiKey: apiKey,
 		httpClient: &http.Client{
-			Timeout: defaultTimeout,
+			Transport: transport,
+			Timeout:   defaultTimeout,
 		},
 	}
 }
@@ -390,7 +402,7 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 		return "", fmt.Errorf("audio file is too small: %d bytes (minimum: %d)", fileSize, minAudioFileSize)
 	}
 	if fileSize > maxAudioFileSize {
-		return "", fmt.Errorf("audio file is too large: %d bytes (maximum: %d)", fileSize, maxAudioFileSize)
+		return "", fmt.Errorf("audio file is too large: %d MB, and Groq takes up to 25 MB. An mp3 of it is smaller", fileSize/(1024*1024))
 	}
 
 	// Open the audio file

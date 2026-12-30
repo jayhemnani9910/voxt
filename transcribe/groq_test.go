@@ -2,13 +2,17 @@ package transcribe
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -539,5 +543,40 @@ func TestLanguageIsSentOnlyWhenSet(t *testing.T) {
 		if len(capture.values) != want || (want == 1 && capture.values[0] != language) {
 			t.Errorf("language %q was sent as %v", language, capture.values)
 		}
+	}
+}
+
+// A connection that takes the upload and never answers must not use up all the
+// time: the next try goes over a new one.
+func TestDeadConnectionIsTriedAgain(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		if requests.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		io.WriteString(w, `{"text":"hello there","language":"english"}`)
+	}))
+	defer server.Close()
+
+	tr := NewTranscriber("test-key")
+	transport := tr.httpClient.Transport.(*http.Transport)
+	if transport.ResponseHeaderTimeout <= 0 || transport.ResponseHeaderTimeout > defaultTimeout/3 {
+		t.Fatalf("waits %v for an answer, want time for a second try", transport.ResponseHeaderTimeout)
+	}
+	transport.ResponseHeaderTimeout = 200 * time.Millisecond
+	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // the test server's own certificate
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+
+	path := filepath.Join(t.TempDir(), "a.wav")
+	if err := os.WriteFile(path, make([]byte, 1000), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text, err := tr.Transcribe(path)
+	if err != nil || text != "hello there" {
+		t.Errorf("got %q, %v", text, err)
 	}
 }
