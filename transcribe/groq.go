@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -353,13 +352,14 @@ func (t *Transcriber) formatText(ctx context.Context, text string) (string, erro
 	}
 
 	formatted := strings.TrimSpace(chatResp.Choices[0].Message.Content)
-	if formatted == "" {
-		// An empty reply would replace the transcription with nothing.
+	if formatted == "" || strings.Trim(formatted, ".\"") == "UNCHANGED" {
+		// Neither nothing nor the prompt's own word may replace the text.
 		return text, nil
 	}
-	// Say, "I can't help with that". Keep what was said.
-	if needsFormatting("english", text) && !strings.Contains(formatted, "---") {
-		return text, errors.New("format reply has no translation")
+	// Without a translation it can be a name in Latin letters, or "I can't help
+	// with that". Keep what was said above it.
+	if needsFormatting("english", text) && formatted != text && !strings.Contains(formatted, "---") {
+		return text + "\n---\n" + formatted, nil
 	}
 	return formatted, nil
 }

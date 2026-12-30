@@ -109,6 +109,25 @@ func TestTranscribeKeepsWhisperTextWhenFormatIsEmpty(t *testing.T) {
 	}
 }
 
+func TestTranscribeNeverLosesWhatWasSaid(t *testing.T) {
+	tests := []struct{ whisper, reply, want string }{
+		{"राहुल शर्मा", "Rahul Sharma", "राहुल शर्मा\n---\nRahul Sharma"},
+		{"કેમ છો", "I'm sorry, but I can't help with that.", "કેમ છો\n---\nI'm sorry, but I can't help with that."},
+		{"કેમ છો", "kem cho\n---\nHow are you", "kem cho\n---\nHow are you"},
+		{"The meeting is at 3pm", "UNCHANGED", "The meeting is at 3pm"},
+	}
+	for _, tt := range tests {
+		tr, audio := setup(t, &fakeGroq{whisperText: tt.whisper, formatStatus: http.StatusOK, formatReply: tt.reply})
+		got, err := tr.Transcribe(audio)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tt.want {
+			t.Errorf("%q with reply %q: got %q, want %q", tt.whisper, tt.reply, got, tt.want)
+		}
+	}
+}
+
 func TestTranscribeSkipsFormatForSilence(t *testing.T) {
 	fake := &fakeGroq{whisperText: " "}
 	tr, audio := setup(t, fake)

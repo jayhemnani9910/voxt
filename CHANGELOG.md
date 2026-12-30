@@ -51,7 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A history that can't be opened, and a microphone that goes away while recording, are explained.
 - Notifications go away by themselves on sway and other desktops that keep to the time voxt asks for.
 - Settings opens your text editor, not the browser.
-- When the format model answers something else, the text from Whisper is kept.
+- When the format model gives no translation, or refuses, the text from Whisper stays above its reply.
 - At the 10 minute cap you hear the stop beep and are told that the text is on the way.
 - A mistake made in the config file while voxt runs is shown.
 - A microphone or sound server that appears after voxt started is found.
