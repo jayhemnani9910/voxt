@@ -96,6 +96,11 @@ var keyNameToCode = map[string]uint16{
 	"F10": 68,
 	"F11": 87,
 	"F12": 88,
+
+	// Keys that few apps use themselves: the app in front gets the key too.
+	"SCROLLLOCK": 70,
+	"INSERT":     110,
+	"PAUSE":      119,
 }
 
 // NewHotkeyListener creates a new hotkey listener for the specified key
@@ -106,7 +111,7 @@ func NewHotkeyListener(keyName string, callback func()) (*HotkeyListener, error)
 
 	keyCode, ok := keyNameToCode[strings.ToUpper(keyName)]
 	if !ok {
-		return nil, fmt.Errorf("unsupported key: %s (supported keys: F1-F12)", keyName)
+		return nil, fmt.Errorf("unsupported key: %s (supported keys: F1-F12, Pause, ScrollLock, Insert)", keyName)
 	}
 
 	return &HotkeyListener{

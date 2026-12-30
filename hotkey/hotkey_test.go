@@ -179,3 +179,11 @@ func TestHotkeyFindsKeyboardPluggedInLater(t *testing.T) {
 	case <-time.After(debounceInterval + 50*time.Millisecond):
 	}
 }
+
+func TestHotkeyNames(t *testing.T) {
+	for name, code := range map[string]uint16{"Pause": 119, "ScrollLock": 70, "insert": 110, "F12": 88} {
+		if l, err := NewHotkeyListener(name, func() {}); err != nil || l.keyCode != code {
+			t.Errorf("%s: listener %+v, err %v, want code %d", name, l, err, code)
+		}
+	}
+}
