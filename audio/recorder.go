@@ -24,6 +24,10 @@ const (
 
 	// Max recording duration: 10 minutes (prevents OOM)
 	maxBufferSize = sampleRate * 60 * 10 // ~19MB max
+
+	// A working mic sends something all the time, also in a silent room. A
+	// Bluetooth headset can take a few seconds for its first sound.
+	maxSilentTime = 5 * time.Second
 )
 
 // Global PortAudio initialization (singleton pattern)
@@ -170,12 +174,27 @@ func openStream(inputBuffer []int16) (*portaudio.Stream, error) {
 // record continuously reads from the audio stream
 func (r *Recorder) record(inputBuffer []int16) {
 	defer close(r.done)
+	lastSound := time.Now()
 	for {
 		select {
 		case <-r.stopChan:
 			return
 		default:
-			err := r.stream.Read()
+			// Only read what is there. PipeWire reports no error when the mic
+			// goes away, so Read would wait forever, and closing the stream
+			// under it crashes voxt.
+			available, err := r.stream.AvailableToRead()
+			if err == nil && available < frameSize {
+				if time.Since(lastSound) < maxSilentTime {
+					time.Sleep(10 * time.Millisecond)
+					continue
+				}
+				err = fmt.Errorf("nothing from the microphone for %v", maxSilentTime)
+			}
+			lastSound = time.Now()
+			if err == nil {
+				err = r.stream.Read()
+			}
 			if err == portaudio.InputOverflowed {
 				// A short stall dropped some samples, but the buffer still
 				// holds fresh audio. Ending the recording here lost the rest
