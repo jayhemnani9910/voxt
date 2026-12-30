@@ -142,9 +142,9 @@ uninstall:
 
 ## uninstall-all: Remove everything including config
 uninstall-all: uninstall
-	@echo "$(RED)Removing config and recordings...$(NC)"
+	@echo "$(RED)Removing config...$(NC)"
 	@rm -rf $(CONFIG_DIR)
-	@echo "$(YELLOW)NOT removed: recordings in ~/recordings, and their texts in ~/.local/share/voxt$(NC)"
+	@echo "$(YELLOW)NOT removed: recordings in ~/recordings, and the history in ~/.local/share/voxt$(NC)"
 
 # ============================================================================
 # Desktop Integration

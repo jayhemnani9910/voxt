@@ -804,11 +804,9 @@ func transcribeFile(transcriber *transcribe.Transcriber, database *db.DB, path s
 
 // saveTranscription puts a text and its recording in the history.
 func saveTranscription(database *db.DB, text, audioPath string) error {
-	length, err := audio.Duration(audioPath)
-	if err != nil {
-		log.Printf("Unknown recording length: %v", err)
-	}
-	_, err = database.Save(text, audioPath, length.Milliseconds())
+	// Only voxt's own recordings have a known length; for others it stays 0.
+	length, _ := audio.Duration(audioPath)
+	_, err := database.Save(text, audioPath, length.Milliseconds())
 	return err
 }
 

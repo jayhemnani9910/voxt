@@ -36,8 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Formatting uses `openai/gpt-oss-20b`. Groq shut down `llama-3.1-8b-instant` on the free and developer tiers on 2026-08-16.
 - Only Hindi, Gujarati, Urdu or non-Latin text goes to the format model. English skips the second call.
 - The tray uses fyne-io/systray, which talks DBus directly. Building no longer needs libayatana-appindicator3-dev.
-
-- The clipboard library speaks Wayland and X11 itself. wl-clipboard and libX11 are no longer needed. Building needs Go 1.24, which Go 1.21 and later download by themselves.
+- The clipboard library speaks Wayland and X11 itself. wl-clipboard and libX11 are no longer needed. Building needs Go 1.24, which Go 1.21 and later download by themselves. On Wayland the text leaves the clipboard when voxt quits.
 
 ### Fixed
 

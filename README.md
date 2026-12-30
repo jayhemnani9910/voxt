@@ -56,13 +56,13 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 4. Press F9 again. You hear a beep and the icon turns green.
 5. When the transcription is back, the text is on your clipboard and a notification shows it for 3 seconds.
 
-With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops you paste yourself.
+With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops leave it off; voxt can't paste there.
 
 You don't have to wait for step 5 to dictate again. Recordings are transcribed one at a time, in order.
 
 The tray menu can start and stop a recording too. Settings opens the config file.
 
-If Groq can't be reached, or voxt is killed, the recording is still saved. `voxt transcribe` goes through every recording that has no text yet and prints the texts; `voxt transcribe file.wav` takes any audio file Groq reads.
+If Groq can't be reached, or voxt quits before it has the text, the recording is still saved. When voxt says so, run `voxt transcribe`: it goes through every recording that has no text yet and prints the texts; `voxt transcribe file.wav` takes any audio file Groq reads.
 
 `voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec ~/go/bin/voxt` in your config instead.
 
@@ -115,6 +115,7 @@ Recordings and history stay on disk until you delete them. They are readable onl
 |------|----------|
 | Config | `~/.config/voxt/config.json` |
 | History | `~/.local/share/voxt/history.db` |
+| Permission to paste | `~/.local/share/voxt/paste-permission` |
 | Recordings | `~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav` |
 
 ## Other distros
