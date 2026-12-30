@@ -426,7 +426,11 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	// Save to database
 	saved := false
 	if a.database != nil {
-		if _, err := a.database.Save(text, audioPath, 0); err != nil {
+		length, err := audio.Duration(audioPath)
+		if err != nil {
+			log.Printf("Failed to read the recording's length: %v", err)
+		}
+		if _, err := a.database.Save(text, audioPath, length.Milliseconds()); err != nil {
 			log.Printf("Failed to save to database: %v", err)
 		} else {
 			saved = true

@@ -324,6 +324,28 @@ func (r *Recorder) saveWAV(filePath string) error {
 	return binary.Write(file, binary.LittleEndian, r.buffer)
 }
 
+// wavHeaderSize is the size of the header saveWAV writes.
+const wavHeaderSize = 44
+
+// Duration returns the length of a WAV file written by Stop.
+func Duration(path string) (time.Duration, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	return durationOfSize(info.Size()), nil
+}
+
+// durationOfSize works out the length from the file size: every recording
+// has the same header and format.
+func durationOfSize(size int64) time.Duration {
+	const bytesPerSecond = sampleRate * channels * bitsPerSample / 8
+	if size <= wavHeaderSize {
+		return 0
+	}
+	return time.Duration(size-wavHeaderSize) * time.Second / bytesPerSecond
+}
+
 // Close cleans up resources
 func (r *Recorder) Close() error {
 	r.recordingMu.Lock()
