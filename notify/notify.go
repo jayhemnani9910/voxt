@@ -4,6 +4,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/esiqveland/notify"
 	"github.com/godbus/dbus/v5"
@@ -78,7 +79,7 @@ func (n *Notifier) ShowTranscription(text string) error {
 		AppName:       "Voxt",
 		Summary:       "Transcription Complete",
 		Body:          n.plain(displayText),
-		ExpireTimeout: 3000, // 3 seconds
+		ExpireTimeout: 3 * time.Second,
 	}
 
 	_, err := n.notifier.SendNotification(notification)
@@ -97,7 +98,7 @@ func (n *Notifier) ShowError(message string) error {
 		AppName:       "Voxt",
 		Summary:       "Error",
 		Body:          n.plain(message),
-		ExpireTimeout: 5000, // 5 seconds for errors
+		ExpireTimeout: 10 * time.Second, // some name a command to run
 	}
 
 	_, err := n.notifier.SendNotification(notification)
