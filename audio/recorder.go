@@ -424,6 +424,28 @@ func Duration(path string) (time.Duration, error) {
 	return durationOfSize(info.Size()), nil
 }
 
+// RecordedAt returns when a file was recorded, going by the name Stop gives:
+// 2006-01-02/audio_150405.000.wav, before v0.2.0 without the milliseconds. ok is
+// false for a file that voxt did not record.
+func RecordedAt(path string) (at time.Time, ok bool) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return time.Time{}, false
+	}
+	name := filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
+	at, err = time.ParseInLocation("2006-01-02/audio_150405.wav", name, time.Local)
+	if err != nil {
+		at, err = time.ParseInLocation("2006-01-02/audio_150405.000.wav", name, time.Local)
+	}
+	if err != nil {
+		return time.Time{}, false
+	}
+	if _, err := Duration(path); err != nil {
+		return time.Time{}, false
+	}
+	return at, true
+}
+
 // durationOfSize works out the length from the file size: every recording
 // has the same header and format.
 func durationOfSize(size int64) time.Duration {

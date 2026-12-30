@@ -232,6 +232,7 @@ func (a *App) init() error {
 	a.tray.SetOnSettings(a.showSettings)
 	a.tray.SetOnToggle(a.toggleRecording)
 	go a.transcribeQueue()
+	go a.deleteOldRecordingsHourly()
 
 	go a.checkTray()
 
@@ -390,6 +391,53 @@ func (a *App) rememberUntranscribed(audioPath string) {
 	}
 	if err := a.database.AddUntranscribed(audioPath); err != nil {
 		log.Printf("Failed to remember %s: %v", audioPath, err)
+	}
+}
+
+// deleteOldRecordingsHourly follows the delete_recordings_after_days setting.
+func (a *App) deleteOldRecordingsHourly() {
+	for {
+		// With a mistake in the config the setting is not known: delete nothing.
+		if cfg, err := config.Load(); err == nil {
+			deleteOldRecordings(a.database, cfg.DeleteRecordingsAfterDays, time.Now())
+		}
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
+}
+
+// deleteOldRecordings deletes recordings older than the given number of days.
+// Only voxt's own files, and only when their text is in the history. The texts
+// stay. 0 days is off.
+func deleteOldRecordings(database *db.DB, days int, now time.Time) {
+	const maxDays = 100 * 365 // more would overflow the date
+	if database == nil || days <= 0 || days > maxDays {
+		return
+	}
+	paths, err := database.TranscribedRecordings()
+	if err != nil {
+		log.Printf("Old recordings not deleted: %v", err)
+		return
+	}
+	limit := now.AddDate(0, 0, -days)
+	for _, path := range paths {
+		recorded, ok := audio.RecordedAt(path)
+		if !ok || !recorded.Before(limit) {
+			continue
+		}
+		// Changed since: somebody works with it.
+		if info, err := os.Stat(path); err != nil || !info.ModTime().Before(limit) {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			log.Printf("Old recording not deleted: %v", err)
+			continue
+		}
+		log.Printf("Deleted a recording older than %d days: %s", days, path)
+		os.Remove(filepath.Dir(path)) // its day folder, only works if empty
 	}
 }
 

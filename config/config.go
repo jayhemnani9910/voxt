@@ -27,6 +27,9 @@ type Config struct {
 	Language string `json:"language"`
 	// AutoPaste also pastes the text into the focused window.
 	AutoPaste bool `json:"auto_paste"`
+	// DeleteRecordingsAfterDays deletes older recordings that have their text.
+	// 0 keeps them all.
+	DeleteRecordingsAfterDays int `json:"delete_recordings_after_days"`
 }
 
 // DefaultConfig returns a Config with default values
@@ -115,7 +118,7 @@ func describeJSONError(data []byte, err error) error {
 	offset = min(offset, int64(len(data)))
 	line := 1 + bytes.Count(data[:offset], []byte("\n"))
 	if typeErr != nil {
-		want := map[reflect.Kind]string{reflect.String: "text in quotes", reflect.Bool: "true or false, without quotes"}[typeErr.Type.Kind()]
+		want := map[reflect.Kind]string{reflect.String: "text in quotes", reflect.Bool: "true or false, without quotes", reflect.Int: "a whole number, without quotes"}[typeErr.Type.Kind()]
 		if want != "" {
 			return fmt.Errorf("line %d: %s has to be %s", line, typeErr.Field, want)
 		}

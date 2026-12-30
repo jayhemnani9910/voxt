@@ -160,9 +160,14 @@ func (db *DB) MarkTranscribed(audioPath string) error {
 
 // Untranscribed returns the recordings that have no text yet, oldest first
 func (db *DB) Untranscribed() ([]string, error) {
-	rows, err := db.conn.Query("SELECT audio_path FROM untranscribed ORDER BY id")
+	return db.paths("SELECT audio_path FROM untranscribed ORDER BY id")
+}
+
+// paths runs a query for audio paths
+func (db *DB) paths(query string) ([]string, error) {
+	rows, err := db.conn.Query(query)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read untranscribed recordings: %w", err)
+		return nil, fmt.Errorf("failed to read the list of recordings: %w", err)
 	}
 	defer rows.Close()
 
@@ -170,11 +175,17 @@ func (db *DB) Untranscribed() ([]string, error) {
 	for rows.Next() {
 		var path string
 		if err := rows.Scan(&path); err != nil {
-			return nil, fmt.Errorf("failed to read untranscribed recordings: %w", err)
+			return nil, fmt.Errorf("failed to read the list of recordings: %w", err)
 		}
 		paths = append(paths, path)
 	}
 	return paths, rows.Err()
+}
+
+// TranscribedRecordings returns the audio files that have their text in the
+// history and are not waiting for one.
+func (db *DB) TranscribedRecordings() ([]string, error) {
+	return db.paths("SELECT DISTINCT audio_path FROM transcriptions WHERE audio_path != '' AND audio_path NOT IN (SELECT audio_path FROM untranscribed)")
 }
 
 // Close closes the database connection
