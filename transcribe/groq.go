@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -355,6 +356,10 @@ func (t *Transcriber) formatText(ctx context.Context, text string) (string, erro
 	if formatted == "" {
 		// An empty reply would replace the transcription with nothing.
 		return text, nil
+	}
+	// Say, "I can't help with that". Keep what was said.
+	if needsFormatting("english", text) && !strings.Contains(formatted, "---") {
+		return text, errors.New("format reply has no translation")
 	}
 	return formatted, nil
 }
