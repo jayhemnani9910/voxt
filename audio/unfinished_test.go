@@ -1,8 +1,10 @@
 package audio
 
 import (
+	"math/rand"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -34,16 +36,18 @@ func crashed(t *testing.T) {
 func TestCopyFollowsTheRecording(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	r := &Recorder{buffer: make([]int16, 1000)}
-	c := r.startCopy()
+	r.unfinished = r.startCopy()
 	waitForCopy(t, 2000)
 	r.bufferMu.Lock()
 	r.buffer = append(r.buffer, make([]int16, 500)...)
 	r.bufferMu.Unlock()
 	waitForCopy(t, 3000)
 
-	c.end()
+	r.unfinished.end()
+	waitForCopy(t, 3000) // until DropCopy
+	r.DropCopy()
 	if _, err := os.Stat(expandHome(unfinishedFile)); !os.IsNotExist(err) {
-		t.Errorf("the copy is still there after a normal stop: %v", err)
+		t.Errorf("the copy is still there after DropCopy: %v", err)
 	}
 }
 
@@ -58,7 +62,9 @@ func TestRecoverUnfinished(t *testing.T) {
 	crashed(t)
 
 	// The next recording must not write over it, or remove it.
-	r.startCopy().end()
+	r.unfinished = r.startCopy()
+	r.unfinished.end()
+	r.DropCopy()
 	waitForCopy(t, 2*sampleRate)
 
 	path, err := r.RecoverUnfinished()
@@ -68,6 +74,7 @@ func TestRecoverUnfinished(t *testing.T) {
 	if length, err := Duration(path); err != nil || length != time.Second {
 		t.Errorf("recovered %v, %v, want 1s", length, err)
 	}
+	r.DropCopy()
 	if path, err := r.RecoverUnfinished(); path != "" || err != nil {
 		t.Errorf("recovered it twice: %q, %v", path, err)
 	}
@@ -91,4 +98,64 @@ func TestUnfinishedStaysWhenItCannotBeSaved(t *testing.T) {
 		t.Errorf("expected an error, got %s", path)
 	}
 	waitForCopy(t, 2*sampleRate)
+}
+
+// What must be true: from the first write of the copy until the recording is
+// listed, there is never a moment with nothing on disk.
+func TestAlwaysSomethingOnDisk(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	copyInterval = time.Millisecond
+	defer func() { copyInterval = time.Second }()
+	unfinished := expandHome(unfinishedFile)
+	r := &Recorder{recordingsDir: filepath.Join(home, "recordings")}
+
+	for i := range 40 {
+		r.buffer = make([]int16, 1+rand.Intn(500000))
+		wavSize := int64(wavHeaderSize + 2*len(r.buffer))
+		r.recording = true
+		r.stopChan, r.done = make(chan struct{}), make(chan struct{})
+		r.closeOnce = sync.Once{}
+		close(r.done) // no microphone here
+		r.unfinished = r.startCopy()
+		waitForCopy(t, 2*int64(len(r.buffer)))
+
+		listed, watched := make(chan struct{}), make(chan bool)
+		go func() {
+			for {
+				select {
+				case <-listed:
+					watched <- true
+					return
+				default:
+				}
+				// First the copy: it may go once the recording is complete.
+				if _, err := os.Stat(unfinished); err == nil {
+					continue
+				}
+				complete := false
+				paths, _ := filepath.Glob(filepath.Join(home, "recordings", "*", "*.wav"))
+				for _, path := range paths {
+					info, err := os.Stat(path)
+					complete = complete || err == nil && info.Size() == wavSize
+				}
+				if !complete {
+					watched <- false
+					return
+				}
+			}
+		}()
+		time.Sleep(time.Duration(rand.Intn(3)) * time.Millisecond)
+		if _, err := r.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(unfinished); err != nil {
+			t.Fatalf("recording %d: the copy went before the recording was listed", i)
+		}
+		r.DropCopy()
+		close(listed)
+		if !<-watched {
+			t.Fatalf("recording %d: for a moment nothing was on disk", i)
+		}
+	}
 }

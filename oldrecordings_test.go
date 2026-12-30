@@ -180,6 +180,49 @@ func TestDeleteOldRecordingsOnlyInVoxtsFolders(t *testing.T) {
 	}
 }
 
+// Moved to an archive, with a link in its place: the archive is not voxt's.
+func TestDeleteOldRecordingsNotThroughALinkedDay(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.Local)
+	a := testApp(t, &flakyGroq{})
+	day := mkday(t, "2026-11-01")
+	archived := writeWAV(t, filepath.Join(day, "audio_101500.wav"))
+	old := now.AddDate(0, 0, -45)
+	if err := os.Chtimes(archived, old, old); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(day, filepath.Join(dir, "2026-11-01")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.database.Save("text", filepath.Join(dir, "2026-11-01", "audio_101500.wav"), 1000); err != nil {
+		t.Fatal(err)
+	}
+	deleteOldRecordings(a.database, dir, 30, now)
+	if _, err := os.Stat(archived); err != nil {
+		t.Errorf("deleted from the archive: %v", err)
+	}
+}
+
+// recordings_dir may be relative; the history has full paths.
+func TestDeleteOldRecordingsInARelativeFolder(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.Local)
+	a := testApp(t, &flakyGroq{})
+	day := mkday(t, "2026-11-01")
+	t.Chdir(filepath.Dir(filepath.Dir(day)))
+	path := writeWAV(t, filepath.Join(day, "audio_101500.wav"))
+	old := now.AddDate(0, 0, -45)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.database.Save("text", path, 1000); err != nil {
+		t.Fatal(err)
+	}
+	deleteOldRecordings(a.database, "./"+filepath.Base(filepath.Dir(day))+"/", 30, now)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("not deleted: %v", err)
+	}
+}
+
 // mkday makes a day folder like the recorder's.
 func mkday(t *testing.T, day string) string {
 	t.Helper()

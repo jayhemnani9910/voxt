@@ -232,7 +232,7 @@ func (r *Recorder) record(inputBuffer []int16) {
 }
 
 // Stop stops recording and saves the audio to a WAV file
-// Returns the path to the saved file
+// Returns the path to the saved file. Call DropCopy once it is listed.
 func (r *Recorder) Stop() (string, error) {
 	r.recordingMu.Lock()
 	if !r.recording {
@@ -268,19 +268,23 @@ func (r *Recorder) Stop() (string, error) {
 		r.stream = nil // clear reference
 	}
 
-	// Before saving, because a full disk may need its room.
 	if r.unfinished != nil {
 		r.unfinished.end()
-		r.unfinished = nil
+	}
+	now := time.Now()
+	path, err := r.saveBuffer(now, r.diskDirs())
+	if err == nil {
+		return path, nil
 	}
 
-	// Say, a drive that is not mounted, or a full disk. Don't lose what the
-	// user said: the last folder is in memory, enough to get the text.
+	// Say, a full disk, which may need the room of the copy. Don't lose what
+	// the user said: the last folder is in memory, enough to get the text.
+	r.DropCopy()
 	dirs := r.diskDirs()
 	if dir := memoryDir(); dir != "" {
 		dirs = append(dirs, dir)
 	}
-	return r.saveBuffer(time.Now(), dirs)
+	return r.saveBuffer(now, dirs)
 }
 
 // diskDirs are the folders for recordings, best first.
@@ -470,8 +474,15 @@ func Duration(path string) (time.Duration, error) {
 // false for a file that voxt did not record, also for a copy of a recording
 // outside the folders where voxt saves.
 func RecordedAt(path, recordingsDir string) (at time.Time, ok bool) {
-	dir := filepath.Dir(filepath.Dir(path))
-	if dir != filepath.Clean(expandHome(recordingsDir)) && dir != expandHome(FallbackDir) {
+	recordingsDir, err := filepath.Abs(expandHome(recordingsDir)) // like NewRecorder
+	if err != nil {
+		return time.Time{}, false
+	}
+	day := filepath.Dir(path)
+	if dir := filepath.Dir(day); dir != recordingsDir && dir != expandHome(FallbackDir) {
+		return time.Time{}, false
+	}
+	if info, err := os.Lstat(day); err != nil || !info.IsDir() { // a link leads elsewhere
 		return time.Time{}, false
 	}
 	info, err := os.Lstat(path)

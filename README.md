@@ -46,7 +46,7 @@ Run `voxt` once. It writes `~/.config/voxt/config.json`. Get a key from [console
 
 `language` is optional too: a code like `en`, `hi` or `gu` when Whisper keeps guessing wrong, which it does on short clips. Empty means it detects the language.
 
-The key is picked up on your next recording, so you don't have to restart. A changed hotkey or recordings folder needs a restart. If the file has a mistake in it, voxt tells you the line.
+The key is picked up on your next recording, so you don't have to restart. A changed hotkey or recordings folder needs a restart. If the file isn't valid JSON, voxt tells you the line. A misspelled setting name is ignored.
 
 ## Usage
 

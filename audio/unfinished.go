@@ -6,19 +6,23 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
 // unfinishedFile gets the sound while it is recorded, without a header. It is
-// only there during a recording, so one found at start is from a crash or a
-// power cut.
+// there until the recording is saved and listed (see DropCopy), so one found at
+// start is from a crash or a power cut.
 const unfinishedFile = "~/.local/share/voxt/unfinished.pcm"
+
+var copyInterval = time.Second // shorter in tests
 
 // crashCopy writes the running recording to unfinishedFile once a second. It
 // has its own goroutine, so a slow disk can't hold up the microphone.
 type crashCopy struct {
 	stop chan struct{}
 	done chan struct{}
+	ours atomic.Bool // the file belongs to this recording
 }
 
 // startCopy starts the copy of the running recording.
@@ -27,14 +31,14 @@ func (r *Recorder) startCopy() *crashCopy {
 	go func() {
 		defer close(c.done)
 		// Without a copy, recording works as well.
-		if err := r.writeCopy(c.stop); err != nil {
-			log.Printf("No copy in case of a crash: %v", err)
+		if err := r.writeCopy(c); err != nil {
+			log.Printf("The copy in case of a crash stopped: %v", err)
 		}
 	}()
 	return c
 }
 
-// end removes the copy. A disk that hangs is not waited for.
+// end stops the writing. A disk that hangs is not waited for.
 func (c *crashCopy) end() {
 	close(c.stop)
 	select {
@@ -44,9 +48,22 @@ func (c *crashCopy) end() {
 	}
 }
 
-// writeCopy adds the new sound every second, until stop is closed. Then, or
-// after an error, it removes the file.
-func (r *Recorder) writeCopy(stop chan struct{}) error {
+// DropCopy removes the copy of the last recording. Call it once the recording
+// is saved and listed: until then the copy may be all there is.
+func (r *Recorder) DropCopy() {
+	if r.unfinished == nil {
+		return
+	}
+	if r.unfinished.ours.Load() {
+		if err := os.Remove(expandHome(unfinishedFile)); err != nil {
+			log.Printf("Failed to remove the copy of a recording: %v", err)
+		}
+	}
+	r.unfinished = nil
+}
+
+// writeCopy adds the new sound every second, until the copy is ended.
+func (r *Recorder) writeCopy(c *crashCopy) error {
 	path := expandHome(unfinishedFile)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -56,21 +73,21 @@ func (r *Recorder) writeCopy(stop chan struct{}) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(path)
+	c.ours.Store(true)
 	defer file.Close()
 
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(copyInterval)
 	defer tick.Stop()
 	written := 0
 	for {
 		select {
-		case <-stop:
+		case <-c.stop:
 			return nil
 		case <-tick.C:
 		}
 		r.bufferMu.Lock()
 		select {
-		case <-stop: // the buffer may already be the next recording's
+		case <-c.stop: // the buffer may already be the next recording's
 			r.bufferMu.Unlock()
 			return nil
 		default:
@@ -90,7 +107,8 @@ func (r *Recorder) writeCopy(stop chan struct{}) error {
 }
 
 // RecoverUnfinished saves what a crash left of a recording and returns its
-// path, or "" if there is nothing. Call it before the first Start.
+// path, or "" if there is nothing. Call it before the first Start, and DropCopy
+// after it.
 func (r *Recorder) RecoverUnfinished() (string, error) {
 	path := expandHome(unfinishedFile)
 	info, err := os.Stat(path)
@@ -121,5 +139,7 @@ func (r *Recorder) RecoverUnfinished() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w. It stays in %s, and voxt tries again at the next start", err, path)
 	}
-	return saved, os.Remove(path)
+	r.unfinished = &crashCopy{}
+	r.unfinished.ours.Store(true)
+	return saved, nil
 }

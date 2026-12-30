@@ -193,7 +193,7 @@ func (a *App) init() error {
 
 	// Say it now, not after the user has dictated something.
 	if configErr != nil {
-		a.showError("Can't read " + configPathForUser() + ", " + configErr.Error())
+		a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + ". Correct it and restart voxt. Until then the hotkey is F9 and recordings go to ~/recordings.")
 	} else if cfg.GroqAPIKey == "" {
 		log.Println("No API key configured - set it in settings")
 		a.showError("No Groq API key yet. Add it in Settings (" + configPathForUser() + ").")
@@ -400,11 +400,13 @@ func (a *App) enqueue(audioPath string) {
 // rememberUntranscribed notes a recording for voxt transcribe, until it has a
 // text. It is written before the upload, so a crash doesn't lose it.
 func (a *App) rememberUntranscribed(audioPath string) {
-	if a.database == nil {
-		return
+	if a.database != nil {
+		if err := a.database.AddUntranscribed(audioPath); err != nil {
+			log.Printf("Failed to remember %s: %v", audioPath, err)
+		}
 	}
-	if err := a.database.AddUntranscribed(audioPath); err != nil {
-		log.Printf("Failed to remember %s: %v", audioPath, err)
+	if a.recorder != nil {
+		a.recorder.DropCopy()
 	}
 }
 
