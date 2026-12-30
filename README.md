@@ -78,17 +78,19 @@ You can also toggle recording with a signal, for example from a shortcut in your
 pkill -USR1 -x voxt
 ```
 
+Then set `"hotkey": "none"` in the config. Otherwise voxt says at every start that its own hotkey doesn't work, or, if both use the same key, they start and stop the recording at once.
+
 Presses less than 0.7 seconds apart count as one, so holding the key does no harm.
 
-Set `"hotkey": "none"` in the config to turn the built-in hotkey off, for example when a desktop shortcut uses the same key: both at once start and stop the recording. Only one voxt runs at a time; a second one exits with "already running".
+Only one voxt runs at a time; a second one exits with "already running".
 
 ## How it works
 
 1. PortAudio records 16 kHz mono from your default mic, for up to 10 minutes.
 2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`, or in `~/.local/share/voxt/recordings/` when that folder can't be written to.
-3. The WAV goes to Groq's `whisper-large-v3`, which detects the language. Parts Whisper scores as likely silence with low confidence are dropped, so noise doesn't turn into "Thank you for watching". If nothing is left, the clipboard stays as it was.
+3. The WAV goes to Groq's `whisper-large-v3`, which detects the language. Parts Whisper scores as likely silence with low confidence are dropped, so noise rarely turns into "Thank you for watching". If nothing is left, the clipboard stays as it was.
 4. If Whisper heard Hindi, Gujarati or Urdu, or the text has non-Latin letters, it goes to Groq's `openai/gpt-oss-20b`, which romanizes it and adds an English translation after a `---` line. English and other Latin-script text skips this step.
-5. If that call fails, you get the Whisper text as it is, and the log says why.
+5. If that call fails, you get the Whisper text as it is, and the log says why. The log is in the terminal voxt was started from, or in `journalctl --user` when the desktop started it.
 6. The result goes into a SQLite history and onto the clipboard.
 
 Example from the prompt in `transcribe/groq.go`:
@@ -122,7 +124,7 @@ Recordings and history stay on disk until you delete them. To have voxt delete o
 
 To update, quit voxt, run the install line again and start voxt.
 
-To uninstall, quit voxt, run `voxt autostart off`, and delete `~/go/bin/voxt` and what you don't want to keep from the table above.
+To uninstall, quit voxt, run `voxt autostart off`, and delete `~/go/bin/voxt` and what you don't want to keep from the table above. After `make install` it's `make uninstall`, for the .deb `sudo apt remove voxt`, and the tarball puts voxt in `/usr/local/bin`.
 
 ## Other distros
 
