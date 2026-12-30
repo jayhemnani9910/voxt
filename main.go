@@ -722,6 +722,7 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	if a.database != nil {
 		if err := saveTranscription(a.database, text, audioPath); err != nil {
 			log.Printf("Failed to save to database: %v", err)
+			a.showError("Couldn't save this text in the history: " + err.Error() + "." + a.retryHint(audioPath))
 		} else {
 			a.forgetUntranscribed(audioPath)
 		}
