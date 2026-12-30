@@ -122,7 +122,7 @@ Recordings and history stay on disk until you delete them. To have voxt delete o
 
 ## Update and uninstall
 
-To update, quit voxt, run the install line again and start voxt.
+To update, quit voxt, run the install line again and start voxt. Then check with `voxt version`: if you once installed it another way, for example with `make install-user`, your shell may still start that old copy. `type -a voxt` lists them all; delete the old one, and run `voxt autostart on` again if voxt starts at login.
 
 To uninstall, quit voxt, run `voxt autostart off`, and delete `~/go/bin/voxt` and what you don't want to keep from the table above. After `make install` it's `make uninstall`, for the .deb `sudo apt remove voxt`, and the tarball puts voxt in `/usr/local/bin`.
 
