@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -36,6 +37,10 @@ func Init() (*DB, error) {
 	// Owner-only: the history holds every transcription.
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %w", err)
+	}
+	// An early voxt made it readable for everybody.
+	if err := os.Chmod(dataDir, 0700); err != nil {
+		log.Printf("Others may be able to read %s: %v", dataDir, err)
 	}
 
 	dbPath := filepath.Join(dataDir, "history.db")

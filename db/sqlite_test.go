@@ -65,3 +65,20 @@ func TestRecentNewestFirst(t *testing.T) {
 		t.Error("timestamp not read back")
 	}
 }
+
+func TestInitClosesTheFolderToOthers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".local", "share", "voxt")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	database, err := Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 {
+		t.Errorf("mode %v, %v, want 0700", info.Mode(), err)
+	}
+}

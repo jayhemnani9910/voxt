@@ -126,6 +126,12 @@ func (t *Tray) set(icon []byte, tooltip, label string) {
 	if t.exited {
 		return
 	}
+	// systray panics when the session bus is gone. Dictation works without it.
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("Tray icon not updated: %v", r)
+		}
+	}()
 	systray.SetIcon(icon)
 	systray.SetTooltip(tooltip)
 	if t.toggleItem != nil {
