@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -97,5 +98,46 @@ func TestLoadIgnoresRemovedFields(t *testing.T) {
 	}
 	if cfg.GroqAPIKey != "test" || cfg.Hotkey != "F8" {
 		t.Errorf("old config read as %+v", cfg)
+	}
+}
+
+func writeConfig(t *testing.T, data string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".config", "voxt", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadSaysWhichLineIsBroken(t *testing.T) {
+	tests := []struct{ name, data, want string }{
+		{"missing comma", "{\n  \"groq_api_key\": \"k\"\n  \"hotkey\": \"F9\"\n}", "line 3"},
+		{"wrong type", "{\n  \"hotkey\": 9\n}", "line 2"},
+		{"empty file", "", "line 1"},
+	}
+	for _, tt := range tests {
+		writeConfig(t, tt.data)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want it to name %s", tt.name, err, tt.want)
+		}
+	}
+}
+
+func TestLoadCleansUpValues(t *testing.T) {
+	writeConfig(t, `{"groq_api_key": " key\n", "recordings_dir": ""}`)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GroqAPIKey != "key" {
+		t.Errorf("GroqAPIKey = %q, want it trimmed", cfg.GroqAPIKey)
+	}
+	if want := filepath.Join(os.Getenv("HOME"), "recordings"); cfg.RecordingsDir != want {
+		t.Errorf("RecordingsDir = %q, want %q", cfg.RecordingsDir, want)
 	}
 }

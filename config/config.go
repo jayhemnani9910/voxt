@@ -1,7 +1,9 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,7 +66,7 @@ func Load() (*Config, error) {
 
 	cfg := DefaultConfig()
 	if err := json.Unmarshal(data, cfg); err != nil {
-		return nil, err
+		return nil, describeJSONError(data, err)
 	}
 
 	// Apply defaults for any missing fields
@@ -72,10 +74,35 @@ func Load() (*Config, error) {
 		cfg.Hotkey = "F9"
 	}
 
+	if cfg.RecordingsDir == "" {
+		cfg.RecordingsDir = DefaultConfig().RecordingsDir
+	}
+	// A key pasted with a space or line break is not a valid header
+	cfg.GroqAPIKey = strings.TrimSpace(cfg.GroqAPIKey)
+
 	// Expand ~ in RecordingsDir
 	cfg.RecordingsDir = ExpandPath(cfg.RecordingsDir)
 
 	return cfg, nil
+}
+
+// describeJSONError adds the line of a mistake in the config file, which
+// people edit by hand.
+func describeJSONError(data []byte, err error) error {
+	var offset int64
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntaxErr):
+		offset = syntaxErr.Offset
+	case errors.As(err, &typeErr):
+		offset = typeErr.Offset
+	default:
+		return err
+	}
+	offset = min(offset, int64(len(data)))
+	line := 1 + bytes.Count(data[:offset], []byte("\n"))
+	return fmt.Errorf("line %d: %w", line, err)
 }
 
 // Save writes the configuration to ~/.config/voxt/config.json
