@@ -1,9 +1,9 @@
 package notify
 
 import (
-	"html"
 	"log"
 	"slices"
+	"strings"
 
 	"github.com/esiqveland/notify"
 	"github.com/godbus/dbus/v5"
@@ -55,6 +55,9 @@ func truncateUTF8(s string, maxRunes int) string {
 	return string(runes[:maxRunes]) + "..."
 }
 
+// markupEscaper leaves quotes alone: GNOME shows "&#39;" as it is.
+var markupEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 // plain keeps a desktop that reads markup in notifications from taking a
 // dictated "<" or "&" for some.
 func (n *Notifier) plain(text string) string {
@@ -62,7 +65,7 @@ func (n *Notifier) plain(text string) string {
 	if err != nil || !slices.Contains(caps, "body-markup") {
 		return text
 	}
-	return html.EscapeString(text)
+	return markupEscaper.Replace(text)
 }
 
 // ShowTranscription shows a notification with the transcribed text

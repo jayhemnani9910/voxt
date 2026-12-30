@@ -77,9 +77,8 @@ check:
 	@echo "$(GREEN)Checking system requirements...$(NC)"
 	@echo -n "Go: " && $(GO) version || (echo "$(RED)Go not found$(NC)" && exit 1)
 	# PortAudio package names vary by distro:
-	#   Ubuntu 25.10+: portaudio19-dev
-	#   Ubuntu 24.04:  libportaudio-dev
-	#   Fedora:        portaudio-devel
+	#   Debian, Ubuntu: portaudio19-dev
+	#   Fedora:         portaudio-devel
 	@echo -n "PortAudio: " && (pkg-config --exists portaudio-2.0 && echo "OK") || \
 		(echo "$(RED)Missing. Install: sudo apt install portaudio19-dev$(NC)" && exit 1)
 	@echo -n "Input group: " && (groups | grep -q input && echo "OK") || \
@@ -145,7 +144,7 @@ uninstall:
 uninstall-all: uninstall
 	@echo "$(RED)Removing config and recordings...$(NC)"
 	@rm -rf $(CONFIG_DIR)
-	@echo "$(YELLOW)Recordings at ~/recordings NOT removed (manual cleanup required)$(NC)"
+	@echo "$(YELLOW)NOT removed: recordings in ~/recordings, and their texts in ~/.local/share/voxt$(NC)"
 
 # ============================================================================
 # Desktop Integration

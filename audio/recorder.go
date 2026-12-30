@@ -2,6 +2,7 @@ package audio
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -30,6 +31,10 @@ var (
 	paTermOnce sync.Once
 	paInitErr  error
 )
+
+// ErrMaxDuration ends a recording at the 10 minute cap. What was recorded is
+// kept: call Stop to save it.
+var ErrMaxDuration = errors.New("max recording duration reached (10 minutes)")
 
 // Recorder handles audio recording using PortAudio
 type Recorder struct {
@@ -189,7 +194,7 @@ func (r *Recorder) record(inputBuffer []int16) {
 			if len(r.buffer) >= maxBufferSize {
 				r.bufferMu.Unlock()
 				select {
-				case r.ErrChan <- fmt.Errorf("max recording duration reached (10 minutes)"):
+				case r.ErrChan <- ErrMaxDuration:
 				default:
 				}
 				return
@@ -254,25 +259,46 @@ func (r *Recorder) Stop() (string, error) {
 	// Generate file path: ~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav
 	// Milliseconds, so a quick second recording can't replace the first.
 	now := time.Now()
-	dateDir := filepath.Join(r.recordingsDir, now.Format("2006-01-02"))
+	name := filepath.Join(now.Format("2006-01-02"), "audio_"+now.Format("150405.000")+".wav")
+	filePath, err := r.save(r.recordingsDir, name)
+	if err != nil {
+		// Say, a drive that is not mounted. Don't lose what the user said.
+		log.Printf("Saving in %s failed: %v", r.recordingsDir, err)
+		filePath, err = r.save(expandHome(fallbackDir), name)
+	}
+	return filePath, err
+}
 
-	// Create date directory if it doesn't exist
+// fallbackDir takes recordings when the configured folder can't.
+const fallbackDir = "~/recordings"
+
+// save writes the recording to dir/name and returns its path.
+func (r *Recorder) save(dir, name string) (string, error) {
+	filePath := filepath.Join(dir, name)
+
 	// Owner-only: recordings are the user's voice.
-	if err := os.MkdirAll(dateDir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filePath), 0700); err != nil {
 		return "", fmt.Errorf("failed to create recordings directory: %w", err)
 	}
-
-	filename := fmt.Sprintf("audio_%s.wav", now.Format("150405.000"))
-	filePath := filepath.Join(dateDir, filename)
-
-	// Save the recording as WAV file
 	if err := r.saveWAV(filePath); err != nil {
 		// Clean up partial file on error
 		os.Remove(filePath)
 		return "", fmt.Errorf("failed to save WAV file: %w", err)
 	}
-
 	return filePath, nil
+}
+
+// CheckDir reports why recordings can't be saved in the configured folder.
+func (r *Recorder) CheckDir() error {
+	if err := os.MkdirAll(r.recordingsDir, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(r.recordingsDir, ".voxt-*")
+	if err != nil {
+		return err
+	}
+	file.Close()
+	return os.Remove(file.Name())
 }
 
 // saveWAV writes the recorded audio data to a WAV file with proper RIFF header

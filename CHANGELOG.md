@@ -44,6 +44,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The hotkey works with keyboards that are plugged in, or wake up, after voxt started.
 - Words said right after the key press were lost, because the microphone started after the beep.
 - A second recording within the same second no longer replaces the first.
+- A recordings folder that can't be written to lost the dictation. voxt now says so at start and saves in `~/recordings`.
+- At the 10 minute cap you hear the stop beep and are told that the text is on the way.
+- A mistake made in the config file while voxt runs is shown.
 - A microphone or sound server that appears after voxt started is found.
 - Copying no longer takes the focus on GNOME, or hangs there. A .deb or tarball build can copy on X11.
 - A retry after a busy answer sends the audio again; it used to send an empty request (#7, by Enes Kartal).
