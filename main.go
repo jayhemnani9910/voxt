@@ -96,6 +96,10 @@ func main() {
 		os.Exit(runCommand(os.Args[1:]))
 	}
 
+	// Without this, the next line in the log kills voxt when whatever reads
+	// the log is gone, for example after Ctrl+C on "voxt 2>&1 | tee log".
+	signal.Ignore(syscall.SIGPIPE)
+
 	// Two copies would fight over the mic, the hotkey and the clipboard,
 	// and a USR1 shortcut would toggle both.
 	if err := lockSingleInstance(); err != nil {
