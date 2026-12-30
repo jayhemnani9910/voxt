@@ -56,6 +56,10 @@ type App struct {
 	mu         sync.Mutex
 	ctx        context.Context
 	cancelFunc context.CancelFunc
+
+	// The last mistake in the config file the user was told about. Only
+	// transcribeQueue uses it.
+	configProblem string
 }
 
 // retryHint ends a message about a recording that has no text.
@@ -200,6 +204,10 @@ func (a *App) init() error {
 		return err
 	}
 	a.recorder = recorder
+	if err := recorder.CheckDir(); err != nil {
+		log.Printf("Recordings folder not usable: %v", err)
+		a.showError("Can't save recordings in " + cfg.RecordingsDir + ", so they go to ~/recordings: " + err.Error())
+	}
 
 	// Start goroutine to monitor recorder errors
 	go a.monitorRecorderErrors()
@@ -307,7 +315,11 @@ func (a *App) monitorRecorderErrors() {
 		case err := <-a.recorder.ErrChan:
 			if err != nil {
 				log.Printf("Recorder error: %v", err)
-				a.showError("Recording error: " + err.Error())
+				if errors.Is(err, audio.ErrMaxDuration) {
+					a.showError("Stopped after 10 minutes, the longest a recording can be. Its text is on the way.")
+				} else {
+					a.showError("Recording error: " + err.Error())
+				}
 				// The recorder goroutine has exited but the recorder still counts
 				// as recording; Stop clears that (or every later Start fails) and
 				// saves what was captured, e.g. at the 10 minute cap.
@@ -316,6 +328,7 @@ func (a *App) monitorRecorderErrors() {
 					a.recording = false
 					if audioPath, err := a.recorder.Stop(); err == nil {
 						a.enqueue(audioPath)
+						go a.playBeep("stop")
 					} else {
 						log.Printf("Recording stop after error failed: %v", err)
 					}
@@ -445,7 +458,7 @@ func (a *App) stopRecording() {
 	audioPath, err := a.recorder.Stop()
 	if err != nil {
 		log.Printf("Recording stop failed: %v", err)
-		a.showError("Failed to save recording")
+		a.showError("Failed to save recording: " + err.Error())
 	} else {
 		log.Printf("Audio saved: %s", audioPath)
 		a.enqueue(audioPath)
@@ -469,7 +482,12 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	cfg, configErr := config.Load()
 	if configErr != nil {
 		log.Printf("Config not reread: %v", configErr)
+		if message := configErr.Error(); message != a.configProblem && a.transcriber != nil {
+			a.configProblem = message
+			a.showError("Can't read " + configPathForUser() + ", so your last change is not used yet. " + message)
+		}
 	} else {
+		a.configProblem = ""
 		if cfg.GroqAPIKey != "" && cfg.GroqAPIKey != a.config.GroqAPIKey {
 			a.config.GroqAPIKey = cfg.GroqAPIKey
 			a.transcriber = transcribe.NewTranscriber(cfg.GroqAPIKey)
@@ -485,7 +503,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	if a.transcriber == nil {
 		log.Println("No API key configured")
 		if configErr != nil {
-			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + retryHint)
+			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + "." + retryHint)
 		} else {
 			a.showError("No Groq API key yet. Add it in Settings." + retryHint)
 		}
@@ -501,7 +519,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		a.showError(failureMessage(err) + retryHint)
+		a.showError(strings.TrimSuffix(failureMessage(err), ".") + "." + retryHint)
 		return true
 	}
 

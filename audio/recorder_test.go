@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,6 +32,37 @@ func TestSaveWAVHeader(t *testing.T) {
 	}
 	if got := binary.LittleEndian.Uint32(data[40:44]); got != 8 {
 		t.Errorf("data size = %d, want 8", got)
+	}
+}
+
+func TestSaveFallsBackToHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	blocked := filepath.Join(home, "file")
+	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Recorder{
+		recordingsDir: filepath.Join(blocked, "rec"), // a folder can't be made here
+		buffer:        []int16{1, 2, 3},
+		recording:     true,
+		done:          make(chan struct{}),
+		stopChan:      make(chan struct{}),
+	}
+	close(r.done)
+
+	if err := r.CheckDir(); err == nil {
+		t.Error("CheckDir should complain")
+	}
+	path, err := r.Stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(path, filepath.Join(home, "recordings")) {
+		t.Errorf("saved as %s, want it under ~/recordings", path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
 	}
 }
 
