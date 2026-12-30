@@ -347,6 +347,9 @@ func (a *App) toggleRecording() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
+	if a.ctx.Err() != nil {
+		return // quitting
+	}
 	if a.recording {
 		a.stopRecording()
 	} else {
@@ -584,10 +587,6 @@ func (a *App) deliver(text string) {
 	}
 }
 
-// pasteWait is more than a paste takes. Only the desktop's permission dialog
-// takes longer, and that must not hold up the next recordings.
-const pasteWait = 3 * time.Second
-
 // pasteText pastes a text that is on the clipboard into the focused window.
 func (a *App) pasteText(text string) {
 	fail := func(err error) {
@@ -607,10 +606,18 @@ func (a *App) pasteText(text string) {
 		return
 	}
 
+	// Only the desktop's permission dialog takes longer than MaxWait, and that
+	// must not hold up the next recordings.
 	done := make(chan struct{})
 	go func(paster *paste.Paster) {
 		defer close(done)
-		if err := paster.Paste(); err != nil {
+		err := paster.Paste()
+		if errors.Is(err, paste.ErrLate) {
+			log.Println("Pasting allowed, too late for this text")
+			a.showError("Pasting is allowed now, from your next dictation on.")
+			return
+		}
+		if err != nil {
 			fail(err)
 			return
 		}
@@ -619,7 +626,7 @@ func (a *App) pasteText(text string) {
 	select {
 	case <-done:
 	case <-a.ctx.Done():
-	case <-time.After(pasteWait):
+	case <-time.After(paste.MaxWait):
 	}
 }
 
@@ -696,6 +703,7 @@ func (a *App) cleanup() {
 	}
 	// There is no time left to transcribe, so save a recording that was still
 	// going and say that it and any waiting ones have no text yet.
+	var lost error
 	a.mu.Lock()
 	if a.recording {
 		a.recording = false
@@ -703,13 +711,22 @@ func (a *App) cleanup() {
 			log.Printf("Recording saved but not transcribed: %s", path)
 			a.pending = append(a.pending, path)
 			a.rememberUntranscribed(path)
+		} else {
+			log.Printf("Recording lost: %v", err)
+			lost = err
 		}
 	}
 	pending := a.pending
 	a.mu.Unlock()
-	if len(pending) > 0 {
+	message := ""
+	if lost != nil {
+		message = "voxt quit while recording and couldn't save it: " + lost.Error()
+	} else if len(pending) > 0 {
+		message = "voxt quit before it had the text of your last dictation." + retryHint
+	}
+	if message != "" {
 		select {
-		case <-a.showError("voxt quit before it had the text of your last dictation." + retryHint):
+		case <-a.showError(message):
 		case <-time.After(time.Second):
 		}
 	}
@@ -812,9 +829,10 @@ func transcribeFile(transcriber *transcribe.Transcriber, database *db.DB, path s
 		return err
 	}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if _, err := os.Stat(filepath.Dir(path)); err != nil {
-			// Keep it in the list: its drive may only be unplugged.
-			return errors.New("its folder is not there")
+		// Recordings are in recordings_dir/date/. Without that recordings_dir,
+		// keep it in the list: its drive may only be unplugged.
+		if _, err := os.Stat(filepath.Dir(filepath.Dir(path))); err != nil {
+			return errors.New("the recordings folder is not there")
 		}
 		database.MarkTranscribed(path) // deleted, so there is nothing to wait for
 		return errors.New("the file is gone")

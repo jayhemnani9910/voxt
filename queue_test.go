@@ -196,7 +196,7 @@ func TestTranscribeCommandFindsWhatFailed(t *testing.T) {
 
 func TestTranscribeCommandForgetsDeletedFiles(t *testing.T) {
 	a := testApp(t, &flakyGroq{})
-	a.rememberUntranscribed(filepath.Join(t.TempDir(), "deleted.wav"))
+	a.rememberUntranscribed(filepath.Join(t.TempDir(), "2026-12-30", "deleted.wav"))
 	if code := transcribeCommand(nil); code != 1 {
 		t.Errorf("exit code %d, want 1", code)
 	}
@@ -210,10 +210,11 @@ func TestTranscribeCommandKeepsWhatIsOnAMissingDrive(t *testing.T) {
 	groq.ok.Store(true)
 	a := testApp(t, groq)
 	drive := filepath.Join(t.TempDir(), "drive")
-	if err := os.Mkdir(drive, 0700); err != nil {
+	day := filepath.Join(drive, "2026-12-30")
+	if err := os.MkdirAll(day, 0700); err != nil {
 		t.Fatal(err)
 	}
-	a.rememberUntranscribed(writeWAV(t, filepath.Join(drive, "one.wav")))
+	a.rememberUntranscribed(writeWAV(t, filepath.Join(day, "one.wav")))
 
 	if err := os.Rename(drive, drive+"-unplugged"); err != nil {
 		t.Fatal(err)

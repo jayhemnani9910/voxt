@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+// MaxWait is how long after the call Paste still presses the keys. Later, the
+// user may have copied something else, say a password, or changed windows.
+const MaxWait = 3 * time.Second
+
+// ErrLate means the user allowed pasting, but too late for this text.
+var ErrLate = errors.New("pasting is allowed now, from the next dictation on")
+
 // Paster presses Shift+Insert for the user. Typing the text instead loses
 // every letter that is not on the keyboard layout on GNOME, and a typed line
 // break would send a chat message.
@@ -38,7 +45,7 @@ func (p *Paster) Paste() error {
 	}
 	defer p.busy.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), MaxWait)
 	defer cancel()
 	// The pause lets the window take in wtype's keymap first; without it the
 	// first key got lost now and then.

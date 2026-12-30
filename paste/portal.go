@@ -37,6 +37,7 @@ var (
 // pasteWithPortal presses the keys through the RemoteDesktop portal. The first
 // time, the desktop asks the user; after that the saved token answers for them.
 func (p *Paster) pasteWithPortal() error {
+	start := time.Now()
 	if p.refused {
 		return errRefused
 	}
@@ -95,6 +96,9 @@ func (p *Paster) pasteWithPortal() error {
 		}
 	}
 
+	if time.Since(start) > MaxWait {
+		return ErrLate
+	}
 	// The dialog had the focus; let the window get it back.
 	time.Sleep(focusAfterStart)
 	ctx, cancel := context.WithTimeout(context.Background(), portalTimeout)
