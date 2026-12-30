@@ -92,7 +92,8 @@ func describeJSONError(data []byte, err error) error {
 	var typeErr *json.UnmarshalTypeError
 	switch {
 	case errors.As(err, &syntaxErr):
-		offset = syntaxErr.Offset
+		// Counts the character that is wrong, which can be the line break
+		offset = max(syntaxErr.Offset-1, 0)
 	case errors.As(err, &typeErr):
 		offset = typeErr.Offset
 	default:

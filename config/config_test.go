@@ -117,6 +117,7 @@ func writeConfig(t *testing.T, data string) {
 func TestLoadSaysWhichLineIsBroken(t *testing.T) {
 	tests := []struct{ name, data, want string }{
 		{"missing comma", "{\n  \"groq_api_key\": \"k\"\n  \"hotkey\": \"F9\"\n}", "line 3"},
+		{"missing quote", "{\n  \"groq_api_key\": \"k,\n  \"hotkey\": \"F9\"\n}", "line 2"},
 		{"wrong type", "{\n  \"hotkey\": 9\n}", "line 2"},
 		{"empty file", "", "line 1"},
 	}

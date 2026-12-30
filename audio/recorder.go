@@ -253,7 +253,8 @@ func (r *Recorder) Stop() (string, error) {
 		return "", fmt.Errorf("recording too large for WAV format")
 	}
 
-	// Generate file path: ~/recordings/YYYY-MM-DD/audio_HHMMSS.wav
+	// Generate file path: ~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav
+	// Milliseconds, so a quick second recording can't replace the first.
 	now := time.Now()
 	dateDir := filepath.Join(r.recordingsDir, now.Format("2006-01-02"))
 
@@ -263,7 +264,7 @@ func (r *Recorder) Stop() (string, error) {
 		return "", fmt.Errorf("failed to create recordings directory: %w", err)
 	}
 
-	filename := fmt.Sprintf("audio_%s.wav", now.Format("150405"))
+	filename := fmt.Sprintf("audio_%s.wav", now.Format("150405.000"))
 	filePath := filepath.Join(dateDir, filename)
 
 	// Save the recording as WAV file
@@ -371,7 +372,7 @@ func Duration(path string) (time.Duration, error) {
 // LastRecording returns the newest recording under dir.
 func LastRecording(dir string) (string, error) {
 	// Day and time are in the names, so the last by name is the newest.
-	paths, err := fs.Glob(os.DirFS(dir), "*/audio_*.wav")
+	paths, err := fs.Glob(os.DirFS(dir), "????-??-??/audio_*.wav")
 	if err != nil {
 		return "", err
 	}

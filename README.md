@@ -99,7 +99,7 @@ Recordings and history stay on disk until you delete them. They are readable onl
 |------|----------|
 | Config | `~/.config/voxt/config.json` |
 | History | `~/.local/share/voxt/history.db` |
-| Recordings | `~/recordings/YYYY-MM-DD/audio_HHMMSS.wav` |
+| Recordings | `~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav` |
 
 ## Other distros
 
