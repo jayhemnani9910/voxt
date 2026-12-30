@@ -394,16 +394,17 @@ func (a *App) rememberUntranscribed(audioPath string) {
 
 // retryHint ends a message about a recording that has no text.
 func (a *App) retryHint(audioPath string) string {
-	if a.database == nil {
-		return " The recording is in " + audioPath
-	}
-	hint := " The recording is saved. To get its text, run: voxt transcribe"
-	// On a full disk it may not be in the list, so voxt transcribe needs the name.
-	if paths, err := a.database.Untranscribed(); err != nil || !slices.Contains(paths, audioPath) {
-		hint += " " + audioPath
+	name := "'" + strings.ReplaceAll(audioPath, "'", `'\''`) + "'" // for a shell
+	hint := " The recording is in " + name
+	if a.database != nil {
+		hint = " The recording is saved. To get its text, run: voxt transcribe"
+		// On a full disk it may not be in the list, so voxt transcribe needs the name.
+		if paths, err := a.database.Untranscribed(); err != nil || !slices.Contains(paths, audioPath) {
+			hint += " " + name
+		}
 	}
 	if audio.InMemory(audioPath) {
-		hint += " (do it before you log out)"
+		hint += " (only in memory, gone when you log out)"
 	}
 	return hint
 }

@@ -259,7 +259,11 @@ func TestRetryHintOnlyNamesWhatWorks(t *testing.T) {
 	if hint := a.retryHint(listed); !strings.HasSuffix(hint, "run: voxt transcribe") {
 		t.Errorf("listed recording: %q", hint)
 	}
-	if hint := a.retryHint(inMemory); !strings.Contains(hint, "run: voxt transcribe "+inMemory) || !strings.Contains(hint, "log out") {
+	if hint := a.retryHint(inMemory); !strings.Contains(hint, "run: voxt transcribe '"+inMemory+"'") || !strings.Contains(hint, "log out") {
 		t.Errorf("recording that is not listed and in memory: %q", hint)
+	}
+	a.database = nil
+	if hint := a.retryHint(inMemory); !strings.Contains(hint, inMemory) || strings.Contains(hint, "voxt transcribe") || !strings.Contains(hint, "log out") {
+		t.Errorf("in memory, without a history: %q", hint)
 	}
 }
