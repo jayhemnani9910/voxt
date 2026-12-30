@@ -560,7 +560,7 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	if strings.TrimSpace(text) == "" {
 		log.Println("No speech detected")
 		a.forgetUntranscribed(audioPath)
-		a.showError("No speech detected")
+		a.showError("No speech detected. Is the microphone muted?")
 		return "", true
 	}
 
@@ -692,8 +692,6 @@ func (a *App) playBeep(beepType string) {
 }
 
 func (a *App) showSettings() {
-	// For now, open config file with xdg-open
-	// TODO: Implement GTK4 settings panel in a separate process
 	configPath, err := config.GetConfigPath()
 	if err != nil {
 		log.Printf("Failed to get config path: %v", err)
@@ -701,6 +699,12 @@ func (a *App) showSettings() {
 	}
 	log.Printf("Opening settings: %s", configPath)
 	go func() {
+		// xdg-open goes by the file type, and JSON belongs to the browser on
+		// many desktops, which can't edit it.
+		editor, _ := exec.Command("xdg-mime", "query", "default", "text/plain").Output()
+		if name := strings.TrimSpace(string(editor)); name != "" && exec.Command("gtk-launch", name, configPath).Run() == nil {
+			return
+		}
 		if err := exec.Command("xdg-open", configPath).Run(); err != nil {
 			log.Printf("Failed to open settings: %v", err)
 			a.showError("Couldn't open an editor. The settings are in " + configPath)

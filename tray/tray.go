@@ -94,7 +94,7 @@ func (t *Tray) onReady() {
 			select {
 			case <-t.toggleItem.ClickedCh:
 				if t.onToggle != nil {
-					t.onToggle()
+					go t.onToggle() // a slow start must not swallow the next click
 				}
 			case <-t.settingsItem.ClickedCh:
 				if t.onSettings != nil {

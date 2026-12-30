@@ -66,7 +66,7 @@ If Groq can't be reached, or voxt quits before it has the text, the recording is
 
 `voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec ~/go/bin/voxt` in your config instead.
 
-Stock GNOME has no tray. voxt says so once; install the AppIndicator extension to see the icon. It works without it: use the hotkey, and quit with `pkill -x voxt`.
+Stock GNOME has no tray. voxt says so once; install the AppIndicator extension to see the icon. It works without it: use the hotkey, and quit with `pkill -x voxt`. On X11 the tray has to support StatusNotifier icons.
 
 `voxt history` prints your last 20 transcriptions, and `voxt history 50` the last 50.
 

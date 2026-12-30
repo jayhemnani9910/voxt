@@ -38,7 +38,7 @@ func DefaultConfig() *Config {
 }
 
 // desktopExecEscaper escapes a path for a quoted Exec= value (desktop entry spec).
-var desktopExecEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`)
+var desktopExecEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%")
 
 // Load reads the configuration from ~/.config/voxt/config.json
 // If the file doesn't exist, it creates a default config file
