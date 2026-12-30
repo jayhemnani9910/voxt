@@ -109,7 +109,7 @@ The hotkey uses evdev, so it works on Wayland as well as X11. So does the clipbo
 
 Your audio and its transcript are sent to Groq. Nothing else leaves your machine.
 
-Recordings and history stay on disk until you delete them. To have voxt delete old recordings, set `"delete_recordings_after_days": 30` in the config, with the number of days you want; `0` or no such line keeps them all. It deletes only files voxt recorded itself, in its current recordings folder or in `~/.local/share/voxt/recordings`, and whose text is in the history. The texts stay, and a recording that has no text yet is never deleted. They are readable only by your user, and so is the config file. The app logs the length of a transcription, not its text.
+Recordings and history stay on disk until you delete them. To have voxt delete old recordings, set `"delete_recordings_after_days": 30` in the config, with the number of days you want; `0` or no such line keeps them all. It deletes only files voxt recorded itself, in its current recordings folder or in `~/.local/share/voxt/recordings`, and whose text is in the history. The texts stay, and a recording that has no text yet is never deleted. Recordings, history and the config file are readable only by your user. The app logs the length of a transcription, not its text.
 
 ## Files
 

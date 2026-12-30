@@ -8,7 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Demo GIF, MIT license file, CI, tests, contributing guide, issue and PR templates, this changelog.
 - `voxt history [N]` prints recent transcriptions.
 - `pkill -USR1 -x voxt` toggles recording, for desktop shortcuts without the `input` group.
 - A notification when the hotkey can't start.
@@ -27,8 +26,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The module path is now `github.com/jayhemnani9910/voxt`, so `go install` works.
-- README rewritten.
 - Whisper text that is likely silence with low confidence is dropped. A recording with no speech leaves the clipboard alone.
 - A corrected API key is picked up on the next recording, not only a missing one.
 - Why the formatting call failed is logged.
@@ -49,7 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A second recording within the same second no longer replaces the first.
 - The deb from `make deb` installs to `/usr/bin`, names its maintainer and pulls in what the beeps need.
 - A recordings folder that can't be written to lost the dictation. voxt now says so at start and saves in `~/.local/share/voxt/recordings`.
-- A connection that died, say by changing Wi-Fi, held up every dictation for 5 minutes. voxt now tries again on a new one.
+- A connection that died, say by changing Wi-Fi or after the laptop slept, held up every dictation for 5 minutes. voxt now tries again on a new one.
 - With a full disk the dictation was lost. It is now kept in memory and transcribed.
 - A crash or a power cut while recording loses the last second or two, not everything you said. At the next start voxt says which recordings have no text yet.
 - On sway and X11 window managers, voxt went on running, and recording, after you logged out.
@@ -59,37 +56,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Notifications go away by themselves on sway and other desktops that keep to the time voxt asks for.
 - Settings opens your text editor, not the browser.
 - When the format model gives no translation, or refuses, the text from Whisper stays above its reply.
-- Holding a desktop shortcut down no longer stops the recording it started.
 - At the 10 minute cap you hear the stop beep and are told that the text is on the way.
-- A mistake made in the config file while voxt runs is shown.
 - A microphone or sound server that appears after voxt started is found.
 - Copying no longer takes the focus on GNOME, or hangs there. A .deb or tarball build can copy on X11.
 - A retry after a busy answer sends the audio again; it used to send an empty request (#7, by Enes Kartal).
 - When Groq asks to wait for minutes, voxt says how long instead of looking stuck. All tries together take at most 5 minutes, not 20.
-- The first dictation after the laptop slept no longer waits on a dead connection.
 - A formatted reply that was cut off no longer replaces the whole text.
-- A mistake in the config file is shown with its line. It used to say that the API key was missing.
-- Quitting says when a recording has no text yet, and closing the terminal saves it.
+- A mistake in the config file is shown with its line, also when it is made while voxt runs. It used to say that the API key was missing.
+- Quitting, also with Ctrl+C, by logging out or by closing the terminal, saves a recording in progress and says when one has no text yet.
 - A slow notification service at login no longer blocks voxt.
 - `<` and `&` show up in notifications as spoken.
-- Ctrl+C and SIGTERM run cleanup and save a recording in progress.
-- Saving a long recording took seconds; a 10 minute one now takes about 30 ms.
+- Saving a long recording took seconds after you pressed stop.
 - A short audio input overflow no longer ends the recording.
 - A recording is saved even if the audio stream fails to stop, e.g. after a USB mic is unplugged.
 - A failed clipboard copy no longer says "Transcription Complete", and voxt no longer writes to an X11 clipboard that failed to start (it could panic).
 - `make assets` works again, and `make build` no longer runs `go mod tidy`.
 - Quitting during a transcription no longer shows a "Can't reach Groq" error.
-- A shortcut pressed while voxt starts no longer kills it, and a second Ctrl+C quits even if cleanup hangs.
-- Ctrl held on one keyboard and the hotkey pressed on another counts as a combo.
-- Groq errors that won't go away on retry (400, 413) show Groq's message; TLS and proxy errors no longer say "no internet".
-- Chinese, Japanese and Thai text no longer gets spaces added between Whisper segments.
-- With no `XDG_RUNTIME_DIR`, the lock file in /tmp is per user. `make deb` works without a git tag.
-- Quitting with no DBus session bus, or while a transcription finishes, no longer crashes the tray.
+- A second Ctrl+C quits even if cleanup hangs.
+- Groq errors that won't go away on retry (400, 413) show Groq's message.
+
+### Removed
+
+- The config fields `language_mode`, `overlay_x`, `overlay_y` and `auto_start`, which did nothing. Old config files still load.
+
+## 0.1.0 - 2026-11-06
+
+### Added
+
+- Demo GIF, MIT license file, CI, tests, contributing guide, issue and PR templates, this changelog.
+
+### Changed
+
+- The module path is now `github.com/jayhemnani9910/voxt`, so `go install` works.
+- README rewritten.
 
 ### Removed
 
 - `AGENTS.md` and `AGENT.md`.
-- The config fields `language_mode`, `overlay_x`, `overlay_y` and `auto_start`, which did nothing. Old config files still load.
 
 ## 2026-10-07
 
