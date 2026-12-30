@@ -115,6 +115,7 @@ func TestTranscribeNeverLosesWhatWasSaid(t *testing.T) {
 		{"કેમ છો", "I'm sorry, but I can't help with that.", "કેમ છો\n---\nI'm sorry, but I can't help with that."},
 		{"કેમ છો", "kem cho\n---\nHow are you", "kem cho\n---\nHow are you"},
 		{"The meeting is at 3pm", "UNCHANGED", "The meeting is at 3pm"},
+		{"kem cho", "**Unchanged**", "kem cho"},
 	}
 	for _, tt := range tests {
 		tr, audio := setup(t, &fakeGroq{whisperText: tt.whisper, formatStatus: http.StatusOK, formatReply: tt.reply})

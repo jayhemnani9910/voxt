@@ -352,7 +352,7 @@ func (t *Transcriber) formatText(ctx context.Context, text string) (string, erro
 	}
 
 	formatted := strings.TrimSpace(chatResp.Choices[0].Message.Content)
-	if formatted == "" || strings.Trim(formatted, ".\"") == "UNCHANGED" {
+	if formatted == "" || strings.EqualFold(strings.Trim(formatted, ".\"'*`"), "UNCHANGED") {
 		// Neither nothing nor the prompt's own word may replace the text.
 		return text, nil
 	}

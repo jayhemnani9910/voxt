@@ -139,11 +139,12 @@ func main() {
 		// and 600 ms on KDE and sway.
 		var last time.Time
 		for range toggleCh {
-			repeated := time.Since(last) < 700*time.Millisecond
-			last = time.Now()
-			if !repeated {
+			if time.Since(last) >= 700*time.Millisecond {
 				app.toggleRecording()
 			}
+			// After the toggle: opening a slow mic takes a while, and the
+			// repeats from then are waiting.
+			last = time.Now()
 		}
 	}()
 
@@ -467,7 +468,7 @@ func (a *App) startRecording() {
 	if err := a.recorder.Start(); err != nil {
 		log.Printf("Recording start failed: %v", err)
 		message := "Failed to start recording: " + err.Error()
-		if strings.Contains(message, "no default input device") {
+		if strings.Contains(message, "failed to open audio stream") {
 			message += ". Is a microphone connected? With PipeWire, voxt also needs the package pipewire-alsa."
 		}
 		a.showError(message)
