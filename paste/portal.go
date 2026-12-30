@@ -31,7 +31,7 @@ const (
 var (
 	errRefused     = errors.New("pasting was not allowed. To be asked again, restart voxt")
 	errNoAnswer    = errors.New("the desktop didn't answer")
-	errAsksAgain   = errors.New("this desktop asks at every dictation, and 3 seconds later it is too late to paste. It needs GNOME 45 or newer to remember your answer")
+	errAsksAgain   = errors.New("this desktop asks at every dictation, and 3 seconds later it is too late to paste. It needs GNOME 45 or Plasma 6, with the box to remember your answer ticked")
 	errUnsupported = errors.New("this desktop doesn't let voxt paste. Sway needs wtype installed")
 )
 

@@ -56,7 +56,7 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 4. Press F9 again. You hear a beep and the icon turns green.
 5. When the transcription is back, the text is on your clipboard and a notification shows it for 3 seconds.
 
-With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. If you take longer than 3 seconds to answer, voxt pastes from the next dictation on. GNOME before 45, as in Debian 12 and Ubuntu 22.04, can't remember the answer and asks at every dictation, so leave it off there. KDE also shows a "Remote Control Started" notification for each paste, which you can turn off in its notification settings. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops leave it off; voxt can't paste there.
+With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. If you take longer than 3 seconds to answer, voxt pastes from the next dictation on. GNOME before 45 and Plasma 5, as in Debian 12 and Ubuntu 22.04, can't remember the answer and ask at every dictation, so leave it off there. KDE also shows a "Remote Control Started" notification for each paste, which you can turn off in its notification settings. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops leave it off; voxt can't paste there.
 
 You don't have to wait for step 5 to dictate again. Recordings are transcribed one at a time, in order.
 
