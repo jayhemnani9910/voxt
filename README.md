@@ -23,7 +23,7 @@ echo 'export PATH="$PATH:$HOME/go/bin"' >> ~/.bashrc
 
 It needs Go 1.21 or newer; versions before 1.24 download 1.24 by themselves. Debian 12 has 1.19; install `golang-go` from bookworm-backports there. If voxt finds no microphone on a PipeWire desktop, install `pipewire-alsa`.
 
-voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey your user has to be in the `input` group (or skip it and use a desktop shortcut, see [Usage](#usage)). Log out and back in after this:
+voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey your user has to be in the `input` group (or skip it and use a desktop shortcut, see [Usage](#usage)). Log out and back in after this, and if voxt still says that it has no permission, restart the computer:
 
 ```bash
 sudo usermod -a -G input $USER
@@ -87,7 +87,7 @@ Only one voxt runs at a time; a second one exits with "already running".
 ## How it works
 
 1. PortAudio records 16 kHz mono from your default mic, for up to 10 minutes.
-2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`, or in `~/.local/share/voxt/recordings/` when that folder can't be written to.
+2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`, or in `~/.local/share/voxt/recordings/` when that folder can't be written to. With a full disk it stays in memory until you log out.
 3. The WAV goes to Groq's `whisper-large-v3`, which detects the language. Parts Whisper scores as likely silence with low confidence are dropped, so noise rarely turns into "Thank you for watching". If nothing is left, the clipboard stays as it was.
 4. If Whisper heard Hindi, Gujarati or Urdu, or the text has non-Latin letters, it goes to Groq's `openai/gpt-oss-20b`, which romanizes it and adds an English translation after a `---` line. English and other Latin-script text skips this step.
 5. If that call fails, you get the Whisper text as it is, and the log says why. The log is in the terminal voxt was started from, or in `journalctl --user` when the desktop started it.

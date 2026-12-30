@@ -227,7 +227,7 @@ func (h *HotkeyListener) scan() error {
 	case found:
 		return nil
 	case denied:
-		return errors.New("no permission to read the keyboard. Run: sudo usermod -a -G input $USER, then log out and back in")
+		return errors.New("no permission to read the keyboard. Run: sudo usermod -a -G input $USER, then log out and back in, or restart the computer")
 	default:
 		return errors.New("no keyboard found yet")
 	}
