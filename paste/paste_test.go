@@ -3,6 +3,7 @@ package paste
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,8 +23,12 @@ func TestPasteUsesWtypeWhereItWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "-s 100 -M shift -k Insert -m shift\n"; string(got) != want {
-		t.Errorf("wtype got %q, want %q", got, want)
+	keys := string(got)
+	if want := " -M shift -k Insert -m shift -p F20\n"; !strings.HasSuffix(keys, want) {
+		t.Errorf("wtype got %q, want it to end in %q", keys, want)
+	}
+	if n := strings.Count(keys, "-p U"); n != 109 {
+		t.Errorf("%d keys before Insert, want 109 for its X11 number", n)
 	}
 }
 
