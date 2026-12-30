@@ -135,10 +135,11 @@ func main() {
 		app.tray.Quit()
 	}()
 	go func() {
-		// Holding the shortcut down repeats it.
+		// Holding the shortcut down repeats it, first after 500 ms on GNOME
+		// and 600 ms on KDE and sway.
 		var last time.Time
 		for range toggleCh {
-			repeated := time.Since(last) < 300*time.Millisecond
+			repeated := time.Since(last) < 700*time.Millisecond
 			last = time.Now()
 			if !repeated {
 				app.toggleRecording()
@@ -465,7 +466,11 @@ func (a *App) startRecording() {
 	// Start recording
 	if err := a.recorder.Start(); err != nil {
 		log.Printf("Recording start failed: %v", err)
-		a.showError("Failed to start recording: " + err.Error())
+		message := "Failed to start recording: " + err.Error()
+		if strings.Contains(message, "no default input device") {
+			message += ". Is a microphone connected? With PipeWire, voxt also needs the package pipewire-alsa."
+		}
+		a.showError(message)
 		return
 	}
 	a.recording = true
@@ -538,7 +543,7 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 		if configErr != nil {
 			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + "." + a.retryHint(audioPath))
 		} else {
-			a.showError("No Groq API key yet. Add it in Settings." + a.retryHint(audioPath))
+			a.showError("No Groq API key yet. Add it in " + configPathForUser() + "." + a.retryHint(audioPath))
 		}
 		return "", true
 	}
@@ -688,7 +693,9 @@ func (a *App) playBeep(beepType string) {
 		// Try aplay as fallback
 		ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel2()
-		exec.CommandContext(ctx2, "aplay", "-q", tmpPath).Run()
+		if err := exec.CommandContext(ctx2, "aplay", "-q", tmpPath).Run(); err != nil {
+			log.Printf("No beep, neither paplay nor aplay worked: %v", err)
+		}
 	}
 }
 
@@ -952,7 +959,7 @@ func failureMessage(err error) string {
 	var apiErr *transcribe.APIError
 	switch {
 	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized:
-		return "Groq rejected the API key. Check it in Settings."
+		return "Groq rejected the API key. Check it in " + configPathForUser() + "."
 	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests:
 		return "Groq rate limit reached. Try again in " + waitTime(apiErr.RetryAfter) + "."
 	case errors.As(err, &apiErr) && apiErr.StatusCode >= 500:

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -65,6 +66,13 @@ func Load() (*Config, error) {
 	configMutex.RUnlock()
 	if err != nil {
 		return nil, err
+	}
+
+	// Written by hand, it can be readable by others, and it holds the key.
+	if info, err := os.Stat(configPath); err == nil && info.Mode().Perm()&0077 != 0 {
+		if err := os.Chmod(configPath, 0600); err != nil {
+			log.Printf("Others can read %s: %v", configPath, err)
+		}
 	}
 
 	cfg := DefaultConfig()
