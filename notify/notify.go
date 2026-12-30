@@ -96,7 +96,7 @@ func (n *Notifier) ShowTranscription(text string) error {
 func (n *Notifier) ShowError(message string) error {
 	notification := notify.Notification{
 		AppName:       "Voxt",
-		Summary:       "Error",
+		Summary:       "Voxt", // not all of them are errors
 		Body:          n.plain(message),
 		ExpireTimeout: 10 * time.Second, // some name a command to run
 	}
