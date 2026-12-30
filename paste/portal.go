@@ -31,6 +31,7 @@ const (
 var (
 	errRefused     = errors.New("pasting was not allowed. To be asked again, restart voxt")
 	errNoAnswer    = errors.New("the desktop didn't answer")
+	errAsksAgain   = errors.New("this desktop asks at every dictation, and 3 seconds later it is too late to paste. It needs GNOME 45 or newer to remember your answer")
 	errUnsupported = errors.New("this desktop doesn't let voxt paste. Sway needs wtype installed")
 )
 
@@ -89,13 +90,17 @@ func (p *Paster) pasteWithPortal(start time.Time) error {
 		return err
 	}
 	// Each token works once and comes with the next one.
-	if token, ok := results["restore_token"].Value().(string); ok {
+	token, remembered := results["restore_token"].Value().(string)
+	if remembered {
 		if err := os.WriteFile(p.permissionPath, []byte(token), 0600); err != nil {
 			log.Printf("Could not keep the permission to paste: %v", err)
 		}
 	}
 
 	if time.Since(start) > MaxWait {
+		if !remembered {
+			return errAsksAgain
+		}
 		return ErrLate
 	}
 	// The dialog had the focus; let the window get it back.
