@@ -50,7 +50,7 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 
 ## Usage
 
-1. Run `voxt`. A green icon shows up in the tray.
+1. Run `voxt`. A green icon shows up in the tray. Closing the terminal quits voxt; to start it without one, see `voxt autostart on` below.
 2. Press F9. The beep means the microphone is on, and the icon turns red.
 3. Speak.
 4. Press F9 again. You hear a beep and the icon turns green.
