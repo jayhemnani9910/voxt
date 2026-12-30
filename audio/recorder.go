@@ -47,6 +47,7 @@ type Recorder struct {
 	stream        *portaudio.Stream
 	recording     bool
 	buffer        []int16
+	unfinished    *os.File // copy of buffer on disk, in case of a crash
 	done          chan struct{}
 	recordingMu   sync.Mutex // protects recording flag
 	bufferMu      sync.Mutex // protects buffer
@@ -154,6 +155,8 @@ func (r *Recorder) Start() error {
 	// Only assign r.stream AFTER successful stream.Start()
 	r.stream = stream
 
+	r.unfinished = createUnfinished()
+
 	// Start recording in a goroutine
 	go r.record(inputBuffer)
 
@@ -224,6 +227,7 @@ func (r *Recorder) record(inputBuffer []int16) {
 			}
 			r.buffer = append(r.buffer, inputBuffer...)
 			r.bufferMu.Unlock()
+			r.unfinished = writeUnfinished(r.unfinished, inputBuffer)
 		}
 	}
 }
@@ -265,6 +269,15 @@ func (r *Recorder) Stop() (string, error) {
 		r.stream = nil // clear reference
 	}
 
+	// Before saving, because a full disk may need its room.
+	removeUnfinished(r.unfinished)
+	r.unfinished = nil
+
+	return r.saveBuffer(time.Now())
+}
+
+// saveBuffer writes the recorded audio to a file named after the given time.
+func (r *Recorder) saveBuffer(now time.Time) (string, error) {
 	// Check for empty buffer before saving WAV
 	r.bufferMu.Lock()
 	bufferLen := len(r.buffer)
@@ -281,7 +294,6 @@ func (r *Recorder) Stop() (string, error) {
 
 	// Generate file path: ~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav
 	// Milliseconds, so a quick second recording can't replace the first.
-	now := time.Now()
 	name := filepath.Join(now.Format("2006-01-02"), "audio_"+now.Format("150405.000")+".wav")
 	// Say, a drive that is not mounted, or a full disk. Don't lose what the
 	// user said: the last folder is in memory, enough to get the text.
@@ -413,7 +425,10 @@ func (r *Recorder) saveWAV(filePath string) error {
 
 	// Write audio data in one call: one write per sample took seconds for a
 	// long recording, all of it after the user pressed stop.
-	return binary.Write(file, binary.LittleEndian, r.buffer)
+	if err := binary.Write(file, binary.LittleEndian, r.buffer); err != nil {
+		return err
+	}
+	return file.Sync() // the only copy, and a power cut can come
 }
 
 // wavHeaderSize is the size of the header saveWAV writes.
