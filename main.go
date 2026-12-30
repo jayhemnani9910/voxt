@@ -1120,16 +1120,17 @@ func failureMessage(err error) string {
 		// A 400 or 413 fails the same way on retry; Groq's message says why.
 		return fmt.Sprintf("Groq returned an error (%d): %s", apiErr.StatusCode, apiErr.Message)
 	}
+	// Only dial and DNS errors mean offline; every client error is a
+	// net.Error, TLS and proxy ones included. Without internet these time out
+	// too, but a timeout after connecting means that Groq is slow.
+	var opErr *net.OpError
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) || (errors.As(err, &opErr) && (opErr.Op == "dial" || !opErr.Timeout())) {
+		return "Can't reach Groq. Check your internet connection."
+	}
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
 		return "Groq didn't answer in time. Try again."
-	}
-	// Only dial and DNS errors mean offline; every client error is a
-	// net.Error, TLS and proxy ones included.
-	var opErr *net.OpError
-	var dnsErr *net.DNSError
-	if errors.As(err, &opErr) || errors.As(err, &dnsErr) {
-		return "Can't reach Groq. Check your internet connection."
 	}
 	return "Transcription failed: " + err.Error()
 }

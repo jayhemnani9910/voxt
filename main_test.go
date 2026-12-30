@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,9 @@ func TestFailureMessage(t *testing.T) {
 		{"server error", &transcribe.APIError{StatusCode: 500, Message: "oops"}, "error (500)"},
 		{"timeout", fmt.Errorf("network error: %w", context.DeadlineExceeded), "in time"},
 		{"offline", fmt.Errorf("network error: %w", &net.OpError{Op: "dial", Err: errors.New("no route to host")}), "Can't reach Groq"},
+		{"no internet, connecting", &url.Error{Op: "Post", URL: "https://api.groq.com", Err: &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded}}, "Can't reach Groq"},
+		{"no internet, name lookup", &net.OpError{Op: "dial", Err: &net.DNSError{Err: "i/o timeout", IsTimeout: true}}, "Can't reach Groq"},
+		{"slow answer", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, "in time"},
 		{"bad request", &transcribe.APIError{StatusCode: 413, Message: "file too large"}, "file too large"},
 		{"bad certificate", fmt.Errorf("network error: %w", &url.Error{Op: "Post", URL: "https://api.groq.com", Err: errors.New("x509: certificate signed by unknown authority")}), "certificate"},
 		{"other", errors.New("audio file is too large"), "too large"},
