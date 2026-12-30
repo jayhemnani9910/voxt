@@ -136,13 +136,13 @@ install-user: release
 ## uninstall: Remove installed binary
 uninstall:
 	@echo "$(RED)Uninstalling $(BINARY_NAME)...$(NC)"
-	@sudo rm -f $(INSTALL_DIR)/$(BINARY_NAME)
 	@rm -f $(HOME)/.local/bin/$(BINARY_NAME)
 	@rm -f $(DESKTOP_DIR)/voxt.desktop
 	@rm -f $(AUTOSTART_DIR)/voxt.desktop
+	@sudo rm -f $(INSTALL_DIR)/$(BINARY_NAME)
 	@echo "$(GREEN)Uninstalled$(NC)"
 	@echo "$(YELLOW)Config remains at: $(CONFIG_DIR)$(NC)"
-	@echo "$(YELLOW)Recordings remain at: ~/recordings$(NC)"
+	@echo "$(YELLOW)Recordings remain at: ~/recordings, the history at: ~/.local/share/voxt$(NC)"
 
 ## uninstall-all: Remove everything including config
 uninstall-all: uninstall
