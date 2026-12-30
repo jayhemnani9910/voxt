@@ -3,7 +3,9 @@ package paste
 
 import (
 	"context"
+	"errors"
 	"os/exec"
+	"sync"
 	"time"
 )
 
@@ -19,6 +21,8 @@ type Paster struct {
 	// refused is set once the user said no, so the dialog doesn't come back
 	// for every dictation.
 	refused bool
+	// busy is held during a paste, which includes waiting for that dialog.
+	busy sync.Mutex
 }
 
 // NewPaster creates a Paster that keeps its permission in permissionPath.
@@ -29,6 +33,11 @@ func NewPaster(permissionPath string) *Paster {
 // Paste presses the keys. Compositors like sway let wtype do it. GNOME and
 // KDE don't, and ask the user once, through the desktop portal.
 func (p *Paster) Paste() error {
+	if !p.busy.TryLock() {
+		return errors.New("the desktop still waits for your answer in its permission dialog")
+	}
+	defer p.busy.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// The pause lets the window take in wtype's keymap first; without it the

@@ -170,7 +170,7 @@ func TestTranscribeCommandFindsWhatFailed(t *testing.T) {
 		t.Helper()
 		path := writeWAV(t, filepath.Join(dir, name))
 		a.rememberUntranscribed(path)
-		if !a.transcribeAndNotify(path) {
+		if _, ok := a.transcribe(path); !ok {
 			t.Fatal("stopped early")
 		}
 	}
@@ -196,12 +196,39 @@ func TestTranscribeCommandFindsWhatFailed(t *testing.T) {
 
 func TestTranscribeCommandForgetsDeletedFiles(t *testing.T) {
 	a := testApp(t, &flakyGroq{})
-	a.rememberUntranscribed("/nonexistent/audio.wav")
+	a.rememberUntranscribed(filepath.Join(t.TempDir(), "deleted.wav"))
 	if code := transcribeCommand(nil); code != 1 {
 		t.Errorf("exit code %d, want 1", code)
 	}
 	if left, err := a.database.Untranscribed(); err != nil || len(left) != 0 {
 		t.Errorf("still untranscribed: %v, %v", left, err)
+	}
+}
+
+func TestTranscribeCommandKeepsWhatIsOnAMissingDrive(t *testing.T) {
+	groq := &flakyGroq{}
+	groq.ok.Store(true)
+	a := testApp(t, groq)
+	drive := filepath.Join(t.TempDir(), "drive")
+	if err := os.Mkdir(drive, 0700); err != nil {
+		t.Fatal(err)
+	}
+	a.rememberUntranscribed(writeWAV(t, filepath.Join(drive, "one.wav")))
+
+	if err := os.Rename(drive, drive+"-unplugged"); err != nil {
+		t.Fatal(err)
+	}
+	if code := transcribeCommand(nil); code != 1 {
+		t.Errorf("without the drive: exit code %d, want 1", code)
+	}
+	if err := os.Rename(drive+"-unplugged", drive); err != nil {
+		t.Fatal(err)
+	}
+	if code := transcribeCommand(nil); code != 0 {
+		t.Errorf("with the drive back: exit code %d, want 0", code)
+	}
+	if list, err := a.database.Recent(10); err != nil || len(list) != 1 || list[0].Text != "one.wav" {
+		t.Errorf("history = %+v, %v, want one", list, err)
 	}
 }
 

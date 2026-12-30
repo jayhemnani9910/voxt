@@ -208,7 +208,7 @@ func (a *App) init() error {
 	a.recorder = recorder
 	if err := recorder.CheckDir(); err != nil {
 		log.Printf("Recordings folder not usable: %v", err)
-		a.showError("Can't save recordings in " + cfg.RecordingsDir + ", so they go to ~/recordings: " + err.Error())
+		a.showError("Can't save recordings in " + cfg.RecordingsDir + ", so they go to " + audio.FallbackDir + ": " + err.Error())
 	}
 
 	// Start goroutine to monitor recorder errors
@@ -317,10 +317,9 @@ func (a *App) monitorRecorderErrors() {
 		case err := <-a.recorder.ErrChan:
 			if err != nil {
 				log.Printf("Recorder error: %v", err)
+				message := "Recording error: " + err.Error()
 				if errors.Is(err, audio.ErrMaxDuration) {
-					a.showError("Stopped after 10 minutes, the longest a recording can be. Its text is on the way.")
-				} else {
-					a.showError("Recording error: " + err.Error())
+					message = "Stopped after 10 minutes, the longest a recording can be. Its text is on the way."
 				}
 				// The recorder goroutine has exited but the recorder still counts
 				// as recording; Stop clears that (or every later Start fails) and
@@ -333,10 +332,12 @@ func (a *App) monitorRecorderErrors() {
 						go a.playBeep("stop")
 					} else {
 						log.Printf("Recording stop after error failed: %v", err)
+						message = "The recording stopped and couldn't be saved: " + err.Error()
 					}
 					a.updateTray()
 				}
 				a.mu.Unlock()
+				a.showError(message)
 			}
 		}
 	}
@@ -416,13 +417,17 @@ func (a *App) transcribeQueue() {
 			continue
 		}
 
-		if !a.transcribeAndNotify(next) {
+		text, ok := a.transcribe(next)
+		if !ok {
 			return
 		}
 		a.mu.Lock()
 		a.pending = a.pending[1:]
 		a.updateTray()
 		a.mu.Unlock()
+		if text != "" {
+			a.deliver(text)
+		}
 	}
 }
 
@@ -469,13 +474,13 @@ func (a *App) stopRecording() {
 	go a.playBeep("stop")
 }
 
-// transcribeAndNotify gets the text of one recording onto the clipboard and
-// into the history, or says why not. It returns false if voxt quit first.
-func (a *App) transcribeAndNotify(audioPath string) bool {
+// transcribe gets the text of one recording into the history, or says why not
+// and returns no text. ok is false if voxt quit first.
+func (a *App) transcribe(audioPath string) (text string, ok bool) {
 	// Check context before starting
 	if a.ctx.Err() != nil {
 		log.Println("Transcription cancelled: context done")
-		return false
+		return "", false
 	}
 
 	// The key may have been added or corrected in Settings since startup;
@@ -497,6 +502,9 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		a.config.Vocabulary = cfg.Vocabulary
 		a.config.Language = cfg.Language
 		a.config.AutoPaste = cfg.AutoPaste
+		if !cfg.AutoPaste {
+			a.paster = nil // turned on again, it asks for permission again
+		}
 	}
 	if a.transcriber != nil {
 		a.transcriber.Prompt = a.config.Vocabulary
@@ -510,7 +518,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		} else {
 			a.showError("No Groq API key yet. Add it in Settings." + retryHint)
 		}
-		return true
+		return "", true
 	}
 
 	// Transcribe with context for cancellation support
@@ -518,12 +526,12 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	// Quitting cancels the request; that is not a failure to show.
 	if a.ctx.Err() != nil {
 		log.Println("Transcription cancelled: context done")
-		return false
+		return "", false
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
 		a.showError(strings.TrimSuffix(failureMessage(err), ".") + "." + retryHint)
-		return true
+		return "", true
 	}
 
 	// Nothing said (or only noise Whisper made words from): keep the
@@ -532,41 +540,38 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		log.Println("No speech detected")
 		a.forgetUntranscribed(audioPath)
 		a.showError("No speech detected")
-		return true
+		return "", true
 	}
 
 	// Save to database
-	saved := false
 	if a.database != nil {
 		if err := saveTranscription(a.database, text, audioPath); err != nil {
 			log.Printf("Failed to save to database: %v", err)
 		} else {
-			saved = true
 			a.forgetUntranscribed(audioPath)
 		}
 	}
+	return text, true
+}
 
+// deliver puts a text on the clipboard, pastes it if asked to, and shows it.
+func (a *App) deliver(text string) {
 	// Copy to clipboard immediately
 	if err := clipboard.Copy(text); err != nil {
 		// Saying "Transcription Complete" here made people paste whatever
 		// was on the clipboard before.
 		log.Printf("Clipboard copy failed: %v", err)
 		message := "Couldn't copy to the clipboard: " + err.Error() + "."
-		if saved {
-			message += " The text is in voxt history."
+		if a.database != nil {
+			message += " See: voxt history"
 		}
 		a.showError(message)
-		return true
+		return
 	}
 	log.Println("Text copied to clipboard")
 
 	if a.config.AutoPaste {
-		if err := a.pasteText(text); err != nil {
-			log.Printf("Pasting failed: %v", err)
-			a.showError("Couldn't paste the text: " + err.Error() + ". It is on the clipboard.")
-			return true
-		}
-		log.Println("Text pasted")
+		a.pasteText(text)
 	}
 
 	// Show notification
@@ -577,22 +582,45 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 			}
 		}()
 	}
-	return true
 }
 
+// pasteWait is more than a paste takes. Only the desktop's permission dialog
+// takes longer, and that must not hold up the next recordings.
+const pasteWait = 3 * time.Second
+
 // pasteText pastes a text that is on the clipboard into the focused window.
-func (a *App) pasteText(text string) error {
+func (a *App) pasteText(text string) {
+	fail := func(err error) {
+		log.Printf("Pasting failed: %v", err)
+		a.showError("Couldn't paste the text: " + err.Error() + ". It is on the clipboard.")
+	}
 	if a.paster == nil {
 		dataDir, err := db.DataDir()
 		if err != nil {
-			return err
+			fail(err)
+			return
 		}
 		a.paster = paste.NewPaster(filepath.Join(dataDir, "paste-permission"))
 	}
 	if err := clipboard.CopyPrimary(text); err != nil {
-		return err
+		fail(err)
+		return
 	}
-	return a.paster.Paste()
+
+	done := make(chan struct{})
+	go func(paster *paste.Paster) {
+		defer close(done)
+		if err := paster.Paste(); err != nil {
+			fail(err)
+			return
+		}
+		log.Println("Text pasted")
+	}(a.paster)
+	select {
+	case <-done:
+	case <-a.ctx.Done():
+	case <-time.After(pasteWait):
+	}
 }
 
 func (a *App) playBeep(beepType string) {
@@ -784,6 +812,10 @@ func transcribeFile(transcriber *transcribe.Transcriber, database *db.DB, path s
 		return err
 	}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Dir(path)); err != nil {
+			// Keep it in the list: its drive may only be unplugged.
+			return errors.New("its folder is not there")
+		}
 		database.MarkTranscribed(path) // deleted, so there is nothing to wait for
 		return errors.New("the file is gone")
 	}

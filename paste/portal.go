@@ -1,6 +1,7 @@
 package paste
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -27,10 +28,14 @@ const (
 	insertKey = int32(0xff63)
 )
 
-var errRefused = errors.New("pasting was not allowed")
+var (
+	errRefused     = errors.New("pasting was not allowed. To be asked again, restart voxt")
+	errNoAnswer    = errors.New("the desktop didn't answer")
+	errUnsupported = errors.New("this desktop doesn't let voxt paste. Sway needs wtype installed")
+)
 
-// pasteWithPortal presses the keys through the RemoteDesktop portal. The first time, the
-// desktop asks the user; after that the saved token answers for them.
+// pasteWithPortal presses the keys through the RemoteDesktop portal. The first
+// time, the desktop asks the user; after that the saved token answers for them.
 func (p *Paster) pasteWithPortal() error {
 	if p.refused {
 		return errRefused
@@ -69,6 +74,10 @@ func (p *Paster) pasteWithPortal() error {
 		options["restore_token"] = dbus.MakeVariant(string(token))
 	}
 	if _, err := desktop.request("SelectDevices", portalTimeout, options, session); err != nil {
+		// A damaged token is refused; without one the desktop asks again.
+		if errors.Is(err, errUnsupported) && options["restore_token"].Value() != nil && os.Remove(p.permissionPath) == nil {
+			return p.pasteWithPortal()
+		}
 		return err
 	}
 
@@ -88,12 +97,14 @@ func (p *Paster) pasteWithPortal() error {
 
 	// The dialog had the focus; let the window get it back.
 	time.Sleep(focusAfterStart)
+	ctx, cancel := context.WithTimeout(context.Background(), portalTimeout)
+	defer cancel()
 	object := conn.Object(portalName, portalPath)
 	for _, key := range []struct {
 		sym   int32
 		state uint32
 	}{{shiftKey, 1}, {insertKey, 1}, {insertKey, 0}, {shiftKey, 0}} {
-		call := object.Call(remoteDesktop+"NotifyKeyboardKeysym", 0,
+		call := object.CallWithContext(ctx, remoteDesktop+"NotifyKeyboardKeysym", 0,
 			session, map[string]dbus.Variant{}, key.sym, key.state)
 		if call.Err != nil {
 			return fmt.Errorf("pasting failed: %w", call.Err)
@@ -119,17 +130,21 @@ func (p *portal) request(method string, timeout time.Duration, options map[strin
 	sender := strings.ReplaceAll(strings.TrimPrefix(p.conn.Names()[0], ":"), ".", "_")
 	path := dbus.ObjectPath(portalPath + "/request/" + sender + "/" + token)
 
-	call := p.conn.Object(portalName, portalPath).Call(remoteDesktop+method, 0, append(args, options)...)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	call := p.conn.Object(portalName, portalPath).CallWithContext(ctx, remoteDesktop+method, 0, append(args, options)...)
 	if call.Err != nil {
 		log.Printf("Portal call %s failed: %v", method, call.Err)
-		return nil, errors.New("this desktop doesn't let voxt paste. Sway needs wtype installed")
+		if ctx.Err() != nil {
+			return nil, errNoAnswer
+		}
+		return nil, errUnsupported
 	}
 
-	deadline := time.After(timeout)
 	for {
 		select {
-		case <-deadline:
-			return nil, errors.New("the desktop portal didn't answer")
+		case <-ctx.Done():
+			return nil, errNoAnswer
 		case signal, ok := <-p.signals:
 			if !ok {
 				return nil, errors.New("the session bus went away")
