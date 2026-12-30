@@ -1,7 +1,9 @@
 package notify
 
 import (
+	"html"
 	"log"
+	"slices"
 
 	"github.com/esiqveland/notify"
 	"github.com/godbus/dbus/v5"
@@ -53,6 +55,16 @@ func truncateUTF8(s string, maxRunes int) string {
 	return string(runes[:maxRunes]) + "..."
 }
 
+// plain keeps a desktop that reads markup in notifications from taking a
+// dictated "<" or "&" for some.
+func (n *Notifier) plain(text string) string {
+	caps, err := n.notifier.GetCapabilities()
+	if err != nil || !slices.Contains(caps, "body-markup") {
+		return text
+	}
+	return html.EscapeString(text)
+}
+
 // ShowTranscription shows a notification with the transcribed text
 // The notification auto-dismisses after 3 seconds
 func (n *Notifier) ShowTranscription(text string) error {
@@ -62,7 +74,7 @@ func (n *Notifier) ShowTranscription(text string) error {
 	notification := notify.Notification{
 		AppName:       "Voxt",
 		Summary:       "Transcription Complete",
-		Body:          displayText,
+		Body:          n.plain(displayText),
 		ExpireTimeout: 3000, // 3 seconds
 	}
 
@@ -81,7 +93,7 @@ func (n *Notifier) ShowError(message string) error {
 	notification := notify.Notification{
 		AppName:       "Voxt",
 		Summary:       "Error",
-		Body:          message,
+		Body:          n.plain(message),
 		ExpireTimeout: 5000, // 5 seconds for errors
 	}
 

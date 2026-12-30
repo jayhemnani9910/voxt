@@ -166,11 +166,6 @@ func (a *App) init() error {
 	}
 	a.database = database
 
-	// Initialize clipboard
-	if err := clipboard.Init(); err != nil {
-		log.Printf("Clipboard init warning: %v", err)
-	}
-
 	// Initialize notifier (DBus)
 	notifier, err := notify.NewNotifier()
 	if err != nil {

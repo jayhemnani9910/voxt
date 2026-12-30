@@ -5,7 +5,7 @@
 Press a hotkey on Linux, speak, and the text lands on your clipboard.
 
 ```bash
-sudo apt install -y git golang-go gcc pkg-config portaudio19-dev libx11-dev && go install github.com/jayhemnani9910/voxt@latest
+sudo apt install -y git golang-go gcc pkg-config portaudio19-dev && go install github.com/jayhemnani9910/voxt@latest
 ```
 
 [![CI](https://github.com/jayhemnani9910/voxt/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/jayhemnani9910/voxt/actions/workflows/ci.yml)
@@ -15,7 +15,7 @@ The GIF is a walkthrough, not a recording of live dictation. A live run needs a 
 
 ## Setup
 
-The install line puts the binary in `~/go/bin`. It needs Go 1.21 or newer.
+The install line puts the binary in `~/go/bin`. It needs Go 1.21 or newer; versions before 1.24 download 1.24 by themselves.
 
 voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey your user has to be in the `input` group (or skip it and use a desktop shortcut, see [Usage](#usage)). Log out and back in after this:
 
@@ -79,7 +79,7 @@ kem cho bhai
 How are you brother
 ```
 
-The hotkey uses evdev, so it works on Wayland as well as X11. The clipboard uses `wl-copy` on Wayland if you have it installed, and the X11 clipboard otherwise.
+The hotkey uses evdev, so it works on Wayland as well as X11. So does the clipboard, with nothing else to install. voxt holds the text, so paste before you quit it.
 
 ## Privacy
 
@@ -102,7 +102,7 @@ Recordings and history stay on disk until you delete them. They are readable onl
 Fedora:
 
 ```bash
-sudo dnf install -y git golang gcc pkgconf-pkg-config portaudio-devel libX11-devel && go install github.com/jayhemnani9910/voxt@latest
+sudo dnf install -y git golang gcc pkgconf-pkg-config portaudio-devel && go install github.com/jayhemnani9910/voxt@latest
 ```
 
 ## Building from source
