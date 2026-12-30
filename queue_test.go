@@ -66,7 +66,7 @@ func testApp(t *testing.T, groq http.RoundTripper) *App {
 		database:    database,
 		transcriber: transcribe.NewTranscriber(cfg.GroqAPIKey),
 		tray:        tray.NewTray(nil, nil),
-		queue:       make(chan string, 100),
+		added:       make(chan struct{}, 1),
 	}
 	a.ctx, a.cancelFunc = context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -125,7 +125,7 @@ func TestRecordingsAreTranscribedInOrder(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		a.mu.Lock()
-		waiting := a.waiting
+		waiting := len(a.pending)
 		a.mu.Unlock()
 		if waiting == 0 {
 			break
@@ -173,5 +173,25 @@ func TestTranscribeCommandTakesTheLastRecording(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Text != "audio_101500.wav" || list[0].AudioPath != last {
 		t.Errorf("history = %+v, want the last recording", list)
+	}
+}
+
+func TestQuitKeepsWhatHasNoText(t *testing.T) {
+	groq := &heldGroq{arrived: make(chan string, 10), release: make(chan struct{})}
+	a := testApp(t, groq)
+	one := writeWAV(t, filepath.Join(t.TempDir(), "one.wav"))
+	two := writeWAV(t, filepath.Join(t.TempDir(), "two.wav"))
+	a.mu.Lock()
+	a.enqueue(one)
+	a.enqueue(two)
+	a.mu.Unlock()
+	<-groq.arrived
+
+	a.cancelFunc()
+	time.Sleep(50 * time.Millisecond) // the queue has stopped by now
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.pending) != 2 || a.pending[0] != one || a.pending[1] != two {
+		t.Errorf("pending = %v, want both recordings", a.pending)
 	}
 }

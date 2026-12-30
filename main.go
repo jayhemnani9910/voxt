@@ -47,23 +47,30 @@ type App struct {
 	database       *db.DB
 	hotkeyListener *hotkey.HotkeyListener
 
-	// State. Recordings wait in queue and are transcribed one at a time, in
-	// order, so a new one can start while the last is still at Groq.
+	// State. Recordings are transcribed one at a time, in order, so a new one
+	// can start while the last is still at Groq. pending holds the paths of
+	// those without a text yet, the one at Groq first.
 	recording  bool
-	waiting    int // recordings queued or being transcribed
-	queue      chan string
+	pending    []string
+	added      chan struct{} // wakes transcribeQueue
 	mu         sync.Mutex
 	ctx        context.Context
 	cancelFunc context.CancelFunc
 }
 
-// savedHint ends a message about a recording that was not transcribed.
-const savedHint = " The recording is saved. To try it again, run: voxt transcribe"
+// retryHint ends a message about recordings that have no text.
+func retryHint(paths ...string) string {
+	hint := " The recording is saved. To get its text, run: voxt transcribe"
+	for _, path := range paths {
+		hint += " '" + path + "'"
+	}
+	return hint
+}
 
 const usage = `Usage:
   voxt                 run the tray app
   voxt history [N]     print the last N transcriptions (default 20)
-  voxt transcribe [F]  transcribe an audio file (default: your last recording)
+  voxt transcribe [F]  transcribe audio files (default: your last recording)
   voxt autostart on    start voxt when you log in ("off" to stop that)
   voxt version         print the version
 `
@@ -148,7 +155,7 @@ func main() {
 func (a *App) init() error {
 	// Initialize context
 	a.ctx, a.cancelFunc = context.WithCancel(context.Background())
-	a.queue = make(chan string, 100)
+	a.added = make(chan struct{}, 1)
 
 	// Load config
 	cfg, err := config.Load()
@@ -334,7 +341,7 @@ func (a *App) updateTray() {
 	switch {
 	case a.recording:
 		a.tray.SetRecording()
-	case a.waiting > 0:
+	case len(a.pending) > 0:
 		a.tray.SetTranscribing()
 	default:
 		a.tray.SetIdle()
@@ -343,23 +350,40 @@ func (a *App) updateTray() {
 
 // enqueue hands a saved recording to transcribeQueue. Call it with mu held.
 func (a *App) enqueue(audioPath string) {
-	a.waiting++
-	a.queue <- audioPath
+	a.pending = append(a.pending, audioPath)
+	select {
+	case a.added <- struct{}{}:
+	default:
+	}
 }
 
-// transcribeQueue transcribes recordings one by one until voxt quits.
+// transcribeQueue transcribes recordings one by one until voxt quits. What
+// is left in pending then has no text yet.
 func (a *App) transcribeQueue() {
 	for {
-		select {
-		case <-a.ctx.Done():
-			return
-		case audioPath := <-a.queue:
-			a.transcribeAndNotify(audioPath)
-			a.mu.Lock()
-			a.waiting--
-			a.updateTray()
-			a.mu.Unlock()
+		a.mu.Lock()
+		next := ""
+		if len(a.pending) > 0 {
+			next = a.pending[0]
 		}
+		a.mu.Unlock()
+
+		if next == "" {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-a.added:
+			}
+			continue
+		}
+
+		if !a.transcribeAndNotify(next) {
+			return
+		}
+		a.mu.Lock()
+		a.pending = a.pending[1:]
+		a.updateTray()
+		a.mu.Unlock()
 	}
 }
 
@@ -409,11 +433,13 @@ func (a *App) stopRecording() {
 	a.playBeep("stop")
 }
 
-func (a *App) transcribeAndNotify(audioPath string) {
+// transcribeAndNotify gets the text of one recording onto the clipboard and
+// into the history, or says why not. It returns false if voxt quit first.
+func (a *App) transcribeAndNotify(audioPath string) bool {
 	// Check context before starting
 	if a.ctx.Err() != nil {
 		log.Println("Transcription cancelled: context done")
-		return
+		return false
 	}
 
 	// The key may have been added or corrected in Settings since startup;
@@ -436,11 +462,11 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	if a.transcriber == nil {
 		log.Println("No API key configured")
 		if configErr != nil {
-			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + savedHint)
+			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + retryHint(audioPath))
 		} else {
-			a.showError("No Groq API key yet. Add it in Settings." + savedHint)
+			a.showError("No Groq API key yet. Add it in Settings." + retryHint(audioPath))
 		}
-		return
+		return true
 	}
 
 	// Transcribe with context for cancellation support
@@ -448,12 +474,12 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	// Quitting cancels the request; that is not a failure to show.
 	if a.ctx.Err() != nil {
 		log.Println("Transcription cancelled: context done")
-		return
+		return false
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		a.showError(failureMessage(err) + savedHint)
-		return
+		a.showError(failureMessage(err) + retryHint(audioPath))
+		return true
 	}
 
 	// Nothing said (or only noise Whisper made words from): keep the
@@ -461,7 +487,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	if strings.TrimSpace(text) == "" {
 		log.Println("No speech detected")
 		a.showError("No speech detected")
-		return
+		return true
 	}
 
 	// Save to database
@@ -484,7 +510,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 			message += " The text is in voxt history."
 		}
 		a.showError(message)
-		return
+		return true
 	}
 	log.Println("Text copied to clipboard")
 
@@ -496,6 +522,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 			}
 		}()
 	}
+	return true
 }
 
 func (a *App) playBeep(beepType string) {
@@ -576,14 +603,14 @@ func (a *App) cleanup() {
 		a.recording = false
 		if path, err := a.recorder.Stop(); err == nil {
 			log.Printf("Recording saved but not transcribed: %s", path)
-			a.waiting++
+			a.pending = append(a.pending, path)
 		}
 	}
-	waiting := a.waiting
+	pending := a.pending
 	a.mu.Unlock()
-	if waiting > 0 {
+	if len(pending) > 0 {
 		select {
-		case <-a.showError("voxt quit before your last recording was transcribed." + savedHint):
+		case <-a.showError("voxt quit before it had the text of your last dictation." + retryHint(pending...)):
 		case <-time.After(time.Second):
 		}
 	}
@@ -613,11 +640,14 @@ func runCommand(args []string) int {
 		}
 		return printHistory(limit)
 	case "transcribe":
-		path := ""
-		if len(args) > 1 {
-			path = args[1]
+		if len(args) == 1 {
+			return transcribeFile("")
 		}
-		return transcribeFile(path)
+		code := 0
+		for _, path := range args[1:] {
+			code = max(code, transcribeFile(path))
+		}
+		return code
 	case "autostart":
 		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
 			fmt.Fprintln(os.Stderr, "voxt autostart: say on or off")
