@@ -217,9 +217,12 @@ func (a *App) init() error {
 		a.showError("Can't save recordings in " + cfg.RecordingsDir + ", so they go to " + audio.FallbackDir + ": " + err.Error())
 	}
 
-	if path, err := recorder.RecoverUnfinished(); err != nil {
-		log.Printf("A recording from before a crash is not recovered: %v", err)
-	} else if path != "" {
+	path, err := recorder.RecoverUnfinished()
+	if err != nil {
+		log.Printf("Recovering a recording from before a crash: %v", err)
+		a.showError("Can't recover a recording from before a crash: " + err.Error())
+	}
+	if path != "" {
 		log.Printf("Recovered a recording from before a crash: %s", path)
 		a.rememberUntranscribed(path)
 	}
@@ -416,19 +419,25 @@ func (a *App) tellUntranscribed() {
 		log.Printf("Unknown which recordings have no text: %v", err)
 		return
 	}
-	count := 0
+	count, inMemory := 0, false
 	for _, path := range paths {
 		if _, err := os.Stat(path); err == nil {
 			count++
+			inMemory = inMemory || audio.InMemory(path)
 		}
 	}
-	switch count {
-	case 0:
-	case 1:
-		a.showError("1 recording has no text yet. To get it, run: voxt transcribe")
-	default:
-		a.showError(fmt.Sprintf("%d recordings have no text yet. To get it, run: voxt transcribe", count))
+	if count == 0 {
+		return
 	}
+	message := "1 recording has no text yet."
+	if count > 1 {
+		message = fmt.Sprintf("%d recordings have no text yet.", count)
+	}
+	message += " To get it, run: voxt transcribe"
+	if inMemory {
+		message += " (before you log out: not everything could be saved on disk)"
+	}
+	a.showError(message)
 }
 
 // quitWithDesktop quits voxt when the Wayland desktop it was started in ends.
@@ -470,7 +479,7 @@ func (a *App) deleteOldRecordingsHourly() {
 	for {
 		// With a mistake in the config the setting is not known: delete nothing.
 		if cfg, err := config.Load(); err == nil {
-			deleteOldRecordings(a.database, cfg.DeleteRecordingsAfterDays, time.Now())
+			deleteOldRecordings(a.database, cfg.RecordingsDir, cfg.DeleteRecordingsAfterDays, time.Now())
 		}
 		select {
 		case <-a.ctx.Done():
@@ -483,7 +492,7 @@ func (a *App) deleteOldRecordingsHourly() {
 // deleteOldRecordings deletes recordings older than the given number of days.
 // Only voxt's own files, and only when their text is in the history. The texts
 // stay. 0 days is off.
-func deleteOldRecordings(database *db.DB, days int, now time.Time) {
+func deleteOldRecordings(database *db.DB, recordingsDir string, days int, now time.Time) {
 	const maxDays = 100 * 365 // more would overflow the date
 	if database == nil || days <= 0 || days > maxDays {
 		return
@@ -495,7 +504,7 @@ func deleteOldRecordings(database *db.DB, days int, now time.Time) {
 	}
 	limit := now.AddDate(0, 0, -days)
 	for _, path := range paths {
-		recorded, ok := audio.RecordedAt(path)
+		recorded, ok := audio.RecordedAt(path, recordingsDir)
 		if !ok || !recorded.Before(limit) {
 			continue
 		}
@@ -508,7 +517,7 @@ func deleteOldRecordings(database *db.DB, days int, now time.Time) {
 			continue
 		}
 		log.Printf("Deleted a recording older than %d days: %s", days, path)
-		os.Remove(filepath.Dir(path)) // its day folder, only works if empty
+		syscall.Rmdir(filepath.Dir(path)) // its day folder, only works if empty
 	}
 }
 

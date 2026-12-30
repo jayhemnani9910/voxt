@@ -75,10 +75,10 @@ func TestDeleteOldRecordings(t *testing.T) {
 
 	// Off, and numbers that make no sense, delete nothing.
 	for _, days := range []int{0, -1, math.MinInt, math.MaxInt} {
-		deleteOldRecordings(a.database, days, now)
+		deleteOldRecordings(a.database, dir, days, now)
 	}
 	for shift := 20; shift < 63; shift++ { // some of these overflow to a date in the future
-		deleteOldRecordings(a.database, 1<<shift, now)
+		deleteOldRecordings(a.database, dir, 1<<shift, now)
 	}
 	for _, tt := range tests {
 		if !exists(tt.file) {
@@ -86,7 +86,7 @@ func TestDeleteOldRecordings(t *testing.T) {
 		}
 	}
 
-	deleteOldRecordings(a.database, 30, now)
+	deleteOldRecordings(a.database, dir, 30, now)
 	for _, tt := range tests {
 		if gone := !exists(tt.file); gone != tt.wantGone {
 			t.Errorf("%s: gone = %v, want %v", tt.name, gone, tt.wantGone)
@@ -116,7 +116,7 @@ func TestDeleteOldRecordingsLeavesLinksAlone(t *testing.T) {
 	if _, err := a.database.Save("text", link, 1000); err != nil {
 		t.Fatal(err)
 	}
-	deleteOldRecordings(a.database, 30, now)
+	deleteOldRecordings(a.database, dir, 30, now)
 	for _, path := range []string{target, link} {
 		if _, err := os.Lstat(path); err != nil {
 			t.Errorf("%s: %v", path, err)
@@ -127,7 +127,9 @@ func TestDeleteOldRecordingsLeavesLinksAlone(t *testing.T) {
 func TestDeleteOldRecordingsNeedsTheLists(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.Local)
 	a := testApp(t, &flakyGroq{})
-	path := writeWAV(t, filepath.Join(mkday(t, "2026-11-01"), "audio_101500.wav"))
+	day := mkday(t, "2026-11-01")
+	dir := filepath.Dir(day)
+	path := writeWAV(t, filepath.Join(day, "audio_101500.wav"))
 	old := now.AddDate(0, 0, -45)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
@@ -135,11 +137,46 @@ func TestDeleteOldRecordingsNeedsTheLists(t *testing.T) {
 	if _, err := a.database.Save("text", path, 1000); err != nil {
 		t.Fatal(err)
 	}
-	deleteOldRecordings(nil, 30, now)
+	deleteOldRecordings(nil, dir, 30, now)
 	a.database.Close() // now neither list can be read
-	deleteOldRecordings(a.database, 30, now)
+	deleteOldRecordings(a.database, dir, 30, now)
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("deleted without knowing what still waits: %v", err)
+	}
+}
+
+// A backup, or another program's file, that went through voxt transcribe is in
+// the history too.
+func TestDeleteOldRecordingsOnlyInVoxtsFolders(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.Local)
+	a := testApp(t, &flakyGroq{})
+	home := os.Getenv("HOME")
+	const name = "2026-11-01/audio_101500.123.wav"
+	wantGone := map[string]bool{
+		filepath.Join(home, "recordings", name):                   true,
+		filepath.Join(home, ".local/share/voxt/recordings", name): true,
+		filepath.Join(home, "backup", name):                       false,
+		filepath.Join(home, "recordings/backup", name):            false,
+		filepath.Join(home, "recordings-old", name):               false,
+	}
+	old := now.AddDate(0, 0, -45)
+	for path := range wantGone {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		writeWAV(t, path)
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.database.Save("text", path, 1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleteOldRecordings(a.database, filepath.Join(home, "recordings"), 30, now)
+	for path, want := range wantGone {
+		if _, err := os.Stat(path); os.IsNotExist(err) != want {
+			t.Errorf("%s: gone = %v, want %v", path, !want, want)
+		}
 	}
 }
 
