@@ -133,8 +133,9 @@ func main() {
 	}
 	go func() {
 		sig := <-quitCh
-		// A second Ctrl+C kills voxt, in case cleanup hangs.
-		signal.Stop(quitCh)
+		// A second Ctrl+C kills voxt, in case cleanup hangs. Not a second
+		// SIGHUP: closing a terminal sends two.
+		signal.Reset(syscall.SIGINT, syscall.SIGTERM)
 		log.Printf("Received %v, quitting", sig)
 		app.tray.Quit()
 	}()
