@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The hotkey works with keyboards that are plugged in, or wake up, after voxt started.
 - A microphone or sound server that appears after voxt started is found.
 - Copying no longer takes the focus on GNOME, or hangs there. A .deb or tarball build can copy on X11.
+- A retry after a busy answer sends the audio again; it used to send an empty request (#7, by Enes Kartal).
 - When Groq asks to wait for minutes, voxt says how long instead of looking stuck. All tries together take at most 5 minutes, not 20.
 - The first dictation after the laptop slept no longer waits on a dead connection.
 - A formatted reply that was cut off no longer replaces the whole text.
