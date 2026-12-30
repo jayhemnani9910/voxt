@@ -80,7 +80,7 @@ pkill -USR1 -x voxt
 
 On sway, bind it with `bindsym --no-repeat`, or holding the key stops the recording again.
 
-Set `"hotkey": "none"` in the config to turn the built-in hotkey off. Only one voxt runs at a time; a second one exits with "already running".
+Set `"hotkey": "none"` in the config to turn the built-in hotkey off, for example when a desktop shortcut uses the same key: both at once start and stop the recording. Only one voxt runs at a time; a second one exits with "already running".
 
 ## How it works
 
@@ -117,6 +117,12 @@ Recordings and history stay on disk until you delete them. They are readable onl
 | History | `~/.local/share/voxt/history.db` |
 | Permission to paste | `~/.local/share/voxt/paste-permission` |
 | Recordings | `~/recordings/YYYY-MM-DD/audio_HHMMSS.mmm.wav` |
+
+## Update and uninstall
+
+To update, quit voxt, run the install line again and start voxt.
+
+To uninstall, quit voxt, run `voxt autostart off`, and delete `~/go/bin/voxt` and what you don't want to keep from the table above.
 
 ## Other distros
 
