@@ -65,8 +65,8 @@ Only output the processed text, nothing else.`
 	maxRetryDelay     = 10 * time.Second
 	defaultTimeout    = 300 * time.Second // 5 minutes
 	answerTimeout     = 60 * time.Second  // from the end of the upload; Groq needs seconds
-	pingTimeout       = 10 * time.Second
-	formatTimeout     = 30 * time.Second // short text, fast model; covers its retries too
+	pingInterval      = 10 * time.Second  // a slow upload delays the answers to these too
+	formatTimeout     = 30 * time.Second  // short text, fast model; covers its retries too
 )
 
 // Transcriber handles audio transcription using Groq's Whisper API
@@ -216,7 +216,7 @@ func NewTranscriber(apiKey string) *Transcriber {
 	if standard, ok := transport.(*http.Transport); ok {
 		standard = standard.Clone()
 		standard.ResponseHeaderTimeout = answerTimeout
-		standard.HTTP2 = &http.HTTP2Config{SendPingTimeout: pingTimeout, PingTimeout: pingTimeout}
+		standard.HTTP2 = &http.HTTP2Config{SendPingTimeout: pingInterval, PingTimeout: answerTimeout}
 		transport = standard
 	}
 	return &Transcriber{
