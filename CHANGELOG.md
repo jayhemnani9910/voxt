@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A notice, once, when there is no system tray to show the icon.
 - `vocabulary` setting, sent to Whisper so names come back spelled right.
 - `voxt transcribe [file...]` gets the text of every recording that has none yet, or of any audio file.
+- `auto_paste` setting: pastes the text into the focused window on GNOME, KDE and sway.
 - `language` setting, for when Whisper guesses wrong.
 - Pause, ScrollLock and Insert as hotkeys.
 - `voxt autostart on` and `off`.

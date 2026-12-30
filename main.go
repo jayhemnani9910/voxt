@@ -25,6 +25,7 @@ import (
 	"github.com/jayhemnani9910/voxt/db"
 	"github.com/jayhemnani9910/voxt/hotkey"
 	"github.com/jayhemnani9910/voxt/notify"
+	"github.com/jayhemnani9910/voxt/paste"
 	"github.com/jayhemnani9910/voxt/transcribe"
 	"github.com/jayhemnani9910/voxt/tray"
 )
@@ -46,6 +47,7 @@ type App struct {
 	transcriber    *transcribe.Transcriber
 	database       *db.DB
 	hotkeyListener *hotkey.HotkeyListener
+	paster         *paste.Paster
 
 	// State. Recordings are transcribed one at a time, in order, so a new one
 	// can start while the last is still at Groq. pending holds the paths of
@@ -494,6 +496,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		}
 		a.config.Vocabulary = cfg.Vocabulary
 		a.config.Language = cfg.Language
+		a.config.AutoPaste = cfg.AutoPaste
 	}
 	if a.transcriber != nil {
 		a.transcriber.Prompt = a.config.Vocabulary
@@ -557,6 +560,15 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	}
 	log.Println("Text copied to clipboard")
 
+	if a.config.AutoPaste {
+		if err := a.pasteText(text); err != nil {
+			log.Printf("Pasting failed: %v", err)
+			a.showError("Couldn't paste the text: " + err.Error() + ". It is on the clipboard.")
+			return true
+		}
+		log.Println("Text pasted")
+	}
+
 	// Show notification
 	if a.notifier != nil {
 		go func() {
@@ -566,6 +578,21 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 		}()
 	}
 	return true
+}
+
+// pasteText pastes a text that is on the clipboard into the focused window.
+func (a *App) pasteText(text string) error {
+	if a.paster == nil {
+		dataDir, err := db.DataDir()
+		if err != nil {
+			return err
+		}
+		a.paster = paste.NewPaster(filepath.Join(dataDir, "paste-permission"))
+	}
+	if err := clipboard.CopyPrimary(text); err != nil {
+		return err
+	}
+	return a.paster.Paste()
 }
 
 func (a *App) playBeep(beepType string) {
