@@ -11,8 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `pkill -USR1 -x voxt` toggles recording, for desktop shortcuts without the `input` group.
 - A notification when the hotkey can't start.
 - `"hotkey": "none"` turns the built-in hotkey off. Only one voxt runs at a time.
-- A warning when there is no system tray to show the icon.
+- A notice, once, when there is no system tray to show the icon.
 - `vocabulary` setting, sent to Whisper so names come back spelled right.
+- `voxt transcribe [file]` gets the text of a recording that failed, or of any audio file.
+- `voxt autostart on` and `off`.
+- The tray menu starts and stops a recording.
+- The history keeps the length of each recording.
 - `voxt version`. The Makefile takes the version from git.
 
 ### Changed
@@ -30,8 +34,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Only Hindi, Gujarati, Urdu or non-Latin text goes to the format model. English skips the second call.
 - The tray uses fyne-io/systray, which talks DBus directly. Building no longer needs libayatana-appindicator3-dev.
 
+- The clipboard library speaks Wayland and X11 itself. wl-clipboard and libX11 are no longer needed. Building needs Go 1.24, which Go 1.21 and later download by themselves.
+
 ### Fixed
 
+- The hotkey during a transcription did nothing. It now starts the next recording, and recordings are transcribed in order.
+- The hotkey works with keyboards that are plugged in, or wake up, after voxt started.
+- A microphone or sound server that appears after voxt started is found.
+- Copying no longer takes the focus on GNOME, or hangs there. A .deb or tarball build can copy on X11.
+- When Groq asks to wait for minutes, voxt says how long instead of looking stuck. All tries together take at most 5 minutes, not 20.
+- The first dictation after the laptop slept no longer waits on a dead connection.
+- A formatted reply that was cut off no longer replaces the whole text.
+- A mistake in the config file is shown with its line. It used to say that the API key was missing.
+- Quitting says when a recording has no text yet, and closing the terminal saves it.
+- A slow notification service at login no longer blocks voxt.
+- `<` and `&` show up in notifications as spoken.
 - Ctrl+C and SIGTERM run cleanup and save a recording in progress.
 - Saving a long recording took seconds; a 10 minute one now takes about 30 ms.
 - A short audio input overflow no longer ends the recording.
@@ -49,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 
 - `AGENTS.md` and `AGENT.md`.
+- The config fields `language_mode`, `overlay_x`, `overlay_y` and `auto_start`, which did nothing. Old config files still load.
 
 ## 2026-10-07
 

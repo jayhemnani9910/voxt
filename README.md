@@ -36,7 +36,7 @@ Run `~/go/bin/voxt` once. It writes `~/.config/voxt/config.json`. Get a key from
 
 `vocabulary` is optional: names and terms Whisper should spell your way, comma separated. It's sent with each recording, cut to 896 bytes to stay under Whisper's prompt limit.
 
-The key is picked up on your next recording, so you don't have to restart. A changed hotkey needs a restart.
+The key is picked up on your next recording, so you don't have to restart. A changed hotkey needs a restart. If the file has a mistake in it, voxt tells you the line.
 
 ## Usage
 
@@ -46,13 +46,19 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 4. Press F9 again. You hear a beep and the icon turns green.
 5. When the transcription is back, the text is on your clipboard and a notification shows it for 3 seconds.
 
-The tray menu has Settings, which opens the config file, and Quit.
+You don't have to wait for step 5 to dictate again. Recordings are transcribed one at a time, in order.
 
-Stock GNOME has no tray. Install the AppIndicator extension, or voxt warns at start that the icon won't show. It still works without it: use the hotkey, and quit with `pkill -x voxt`.
+The tray menu can start and stop a recording too. Settings opens the config file.
+
+If Groq can't be reached, the recording is still saved. `voxt transcribe` tries the last one again and prints the text; `voxt transcribe file.wav` takes any audio file Groq reads.
+
+`voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec voxt` in your config instead.
+
+Stock GNOME has no tray. voxt says so once; install the AppIndicator extension to see the icon. It works without it: use the hotkey, and quit with `pkill -x voxt`.
 
 `voxt history` prints your last 20 transcriptions, and `voxt history 50` the last 50.
 
-Any key from F1 to F12 works as the hotkey. It is ignored while Ctrl, Shift, Alt or Super is held, so shortcuts like Ctrl+F9 in other apps don't start a recording.
+Any key from F1 to F12 works as the hotkey. It is ignored while Ctrl, Shift, Alt or Super is held, so shortcuts like Ctrl+F9 in other apps don't start a recording. Keyboards you plug in later work too.
 
 You can also toggle recording with a signal, for example from a shortcut in your desktop's keyboard settings. This works without the `input` group:
 
@@ -95,8 +101,6 @@ Recordings and history stay on disk until you delete them. They are readable onl
 | History | `~/.local/share/voxt/history.db` |
 | Recordings | `~/recordings/YYYY-MM-DD/audio_HHMMSS.wav` |
 
-`auto_start` also appears in the config file, but the app doesn't use it.
-
 ## Other distros
 
 Fedora:
@@ -114,7 +118,7 @@ make check      # verify system libraries
 make build      # build ./voxt
 make test       # run the tests
 make install    # copy to /usr/local/bin, asks for sudo
-make autostart  # start on login, expects the /usr/local/bin copy
+make autostart  # start on login, expects the /usr/local/bin copy (or use voxt autostart on)
 make help       # list every target
 ```
 
