@@ -45,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Words said right after the key press were lost, because the microphone started after the beep.
 - A second recording within the same second no longer replaces the first.
 - The deb from `make deb` installs to `/usr/bin`, names its maintainer and pulls in what the beeps need.
-- A recordings folder that can't be written to lost the dictation. voxt now says so at start and saves in `~/recordings`.
+- A recordings folder that can't be written to lost the dictation. voxt now says so at start and saves in `~/.local/share/voxt/recordings`.
 - At the 10 minute cap you hear the stop beep and are told that the text is on the way.
 - A mistake made in the config file while voxt runs is shown.
 - A microphone or sound server that appears after voxt started is found.

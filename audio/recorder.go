@@ -61,8 +61,11 @@ func initPortAudio() error {
 // NewRecorder creates a new audio recorder
 // recordingsDir: base directory where recordings will be saved (e.g., "~/recordings")
 func NewRecorder(recordingsDir string) (*Recorder, error) {
-	// Expand ~ to home directory
-	recordingsDir = expandHome(recordingsDir)
+	// Absolute, because voxt transcribe runs in another folder.
+	recordingsDir, err := filepath.Abs(expandHome(recordingsDir))
+	if err != nil {
+		return nil, err
+	}
 
 	// Initialize PortAudio (singleton - safe to call multiple times)
 	if err := initPortAudio(); err != nil {
@@ -264,13 +267,14 @@ func (r *Recorder) Stop() (string, error) {
 	if err != nil {
 		// Say, a drive that is not mounted. Don't lose what the user said.
 		log.Printf("Saving in %s failed: %v", r.recordingsDir, err)
-		filePath, err = r.save(expandHome(fallbackDir), name)
+		filePath, err = r.save(expandHome(FallbackDir), name)
 	}
 	return filePath, err
 }
 
-// fallbackDir takes recordings when the configured folder can't.
-const fallbackDir = "~/recordings"
+// FallbackDir takes recordings when the configured folder can't. It is voxt's
+// own, so it works when ~/recordings is the one that is broken.
+const FallbackDir = "~/.local/share/voxt/recordings"
 
 // save writes the recording to dir/name and returns its path.
 func (r *Recorder) save(dir, name string) (string, error) {

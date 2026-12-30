@@ -56,7 +56,7 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 4. Press F9 again. You hear a beep and the icon turns green.
 5. When the transcription is back, the text is on your clipboard and a notification shows it for 3 seconds.
 
-With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops leave it off; voxt can't paste there.
+With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. KDE also shows a "Remote Control Started" notification for each paste, which you can turn off in its notification settings. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops leave it off; voxt can't paste there.
 
 You don't have to wait for step 5 to dictate again. Recordings are transcribed one at a time, in order.
 
@@ -85,7 +85,7 @@ Set `"hotkey": "none"` in the config to turn the built-in hotkey off. Only one v
 ## How it works
 
 1. PortAudio records 16 kHz mono from your default mic, for up to 10 minutes.
-2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`, also when the folder you set can't be written to.
+2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`, or in `~/.local/share/voxt/recordings/` when that folder can't be written to.
 3. The WAV goes to Groq's `whisper-large-v3`, which detects the language. Parts Whisper scores as likely silence with low confidence are dropped, so noise doesn't turn into "Thank you for watching". If nothing is left, the clipboard stays as it was.
 4. If Whisper heard Hindi, Gujarati or Urdu, or the text has non-Latin letters, it goes to Groq's `openai/gpt-oss-20b`, which romanizes it and adds an English translation after a `---` line. English and other Latin-script text skips this step.
 5. If that call fails, you get the Whisper text as it is, and the log says why.

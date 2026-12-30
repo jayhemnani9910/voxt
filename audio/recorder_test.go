@@ -58,8 +58,8 @@ func TestSaveFallsBackToHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(path, filepath.Join(home, "recordings")) {
-		t.Errorf("saved as %s, want it under ~/recordings", path)
+	if !strings.HasPrefix(path, expandHome(FallbackDir)) {
+		t.Errorf("saved as %s, want it under %s", path, FallbackDir)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Error(err)
