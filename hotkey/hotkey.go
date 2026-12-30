@@ -35,6 +35,9 @@ const (
 
 	// Debounce interval to prevent rapid repeated triggers
 	debounceInterval = 300 * time.Millisecond
+
+	// How often to look for keyboards that were plugged in or woke up
+	rescanInterval = 2 * time.Second
 )
 
 // inputEvent represents a Linux input event structure
@@ -49,13 +52,19 @@ type inputEvent struct {
 type HotkeyListener struct {
 	keyCode     uint16
 	callback    func()
-	devices     []*os.File
 	stopCh      chan struct{}
 	wg          sync.WaitGroup
 	mu          sync.Mutex
 	running     bool
 	lastPress   time.Time
 	lastPressMu sync.Mutex
+
+	inputDir   string
+	isKeyboard func(*os.File, uint16) bool
+	rescan     time.Duration
+	// seen holds the inode of each device node already looked at, so a scan
+	// opens only new ones. Only scan uses it.
+	seen map[string]uint64
 
 	// Modifiers held, per device. Checked across all devices: Ctrl on one
 	// keyboard and F9 on another (or on a separate hotkey device) is still
@@ -104,10 +113,16 @@ func NewHotkeyListener(keyName string, callback func()) (*HotkeyListener, error)
 		keyCode:  keyCode,
 		callback: callback,
 		stopCh:   make(chan struct{}),
+
+		inputDir:   "/dev/input",
+		isKeyboard: isKeyboardDevice,
+		rescan:     rescanInterval,
+		seen:       map[string]uint64{},
 	}, nil
 }
 
-// Start begins listening for the hotkey
+// Start begins listening for the hotkey. An error means no keyboard could be
+// used yet; the listener keeps looking for one until Stop.
 func (h *HotkeyListener) Start() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -115,28 +130,29 @@ func (h *HotkeyListener) Start() error {
 	if h.running {
 		return errors.New("hotkey listener is already running")
 	}
-
-	// Find all keyboard input devices
-	devices, err := h.findKeyboardDevices()
-	if err != nil {
-		return fmt.Errorf("failed to find keyboard devices: %w", err)
-	}
-
-	if len(devices) == 0 {
-		return errors.New("no keyboard devices found - you may need to add your user to the 'input' group")
-	}
-
-	h.devices = devices
 	h.running = true
 	h.stopCh = make(chan struct{})
 
-	// Start listening on each device
-	for _, device := range h.devices {
-		h.wg.Add(1)
-		go h.listenDevice(device)
-	}
+	err := h.scan()
 
-	return nil
+	// A keyboard that is unplugged, or a Bluetooth one that sleeps, comes
+	// back as a new device.
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		ticker := time.NewTicker(h.rescan)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-h.stopCh:
+				return
+			case <-ticker.C:
+				h.scan()
+			}
+		}
+	}()
+
+	return err
 }
 
 // Stop stops listening for the hotkey
@@ -150,68 +166,66 @@ func (h *HotkeyListener) Stop() {
 
 	h.running = false
 	close(h.stopCh)
-
-	// Wait for goroutines to finish FIRST
 	h.wg.Wait()
-
-	// Then close all device files
-	for _, device := range h.devices {
-		device.Close()
-	}
-
-	h.devices = nil
 }
 
-// findKeyboardDevices finds all keyboard input devices
-func (h *HotkeyListener) findKeyboardDevices() ([]*os.File, error) {
-	var devices []*os.File
-	inputDir := "/dev/input"
-
-	// Check if we can access the input directory
-	if _, err := os.Stat(inputDir); os.IsNotExist(err) {
-		return nil, errors.New("/dev/input directory not found")
-	}
-
-	// Read all event devices
-	entries, err := os.ReadDir(inputDir)
+// scan starts listening on every keyboard it has not seen before. It returns
+// an error if there is no keyboard it can read.
+func (h *HotkeyListener) scan() error {
+	entries, err := os.ReadDir(h.inputDir)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read /dev/input: %w", err)
+		return fmt.Errorf("failed to read %s: %w", h.inputDir, err)
 	}
 
-	var permissionErrors []string
+	present := map[string]uint64{}
+	found, denied := false, false
 
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), "event") {
 			continue
 		}
+		devicePath := filepath.Join(h.inputDir, entry.Name())
 
-		devicePath := filepath.Join(inputDir, entry.Name())
-
-		// Try to open the device
-		file, err := os.Open(devicePath)
-		if err != nil {
-			if os.IsPermission(err) {
-				permissionErrors = append(permissionErrors, devicePath)
-			}
-			// File not opened, no need to close
+		// The same name with another inode is another device.
+		var stat syscall.Stat_t
+		if err := syscall.Stat(devicePath, &stat); err != nil {
+			continue
+		}
+		if ino, ok := h.seen[devicePath]; ok && ino == stat.Ino {
+			present[devicePath] = ino
 			continue
 		}
 
-		// Check if this device supports keyboard events
-		if isKeyboardDevice(file, h.keyCode) {
-			devices = append(devices, file)
-		} else {
-			// Close non-keyboard devices to prevent FD leak
-			file.Close()
+		device, err := os.Open(devicePath)
+		if err != nil {
+			// Not marked as seen: a new node gets its permissions a moment
+			// after it appears.
+			denied = denied || os.IsPermission(err)
+			continue
 		}
-	}
+		present[devicePath] = stat.Ino
 
-	// If we found no devices and had permission errors, provide helpful message
-	if len(devices) == 0 && len(permissionErrors) > 0 {
-		return nil, fmt.Errorf("permission denied accessing input devices. Run: sudo usermod -a -G input $USER && newgrp input")
+		if !h.isKeyboard(device, h.keyCode) {
+			device.Close()
+			continue
+		}
+		found = true
+		h.wg.Add(1)
+		go func() {
+			h.listenDevice(device)
+			device.Close()
+		}()
 	}
+	h.seen = present
 
-	return devices, nil
+	switch {
+	case found:
+		return nil
+	case denied:
+		return errors.New("no permission to read the keyboard. Run: sudo usermod -a -G input $USER, then log out and back in")
+	default:
+		return errors.New("no keyboard found yet")
+	}
 }
 
 // isKeyboardDevice checks if a device supports the specified key
