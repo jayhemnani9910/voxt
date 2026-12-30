@@ -1,4 +1,4 @@
-package typing
+package paste
 
 import (
 	"errors"
@@ -20,16 +20,19 @@ const (
 	untilRevoked    = uint32(2) // persist_mode
 	portalTimeout   = 10 * time.Second
 	dialogTimeout   = 2 * time.Minute
-	betweenKeys     = 2 * time.Millisecond
 	focusAfterStart = 300 * time.Millisecond
+
+	// X11 key symbols
+	shiftKey  = int32(0xffe1)
+	insertKey = int32(0xff63)
 )
 
-var errRefused = errors.New("typing was not allowed")
+var errRefused = errors.New("pasting was not allowed")
 
-// typeWithPortal types through the RemoteDesktop portal. The first time, the
+// pasteWithPortal presses the keys through the RemoteDesktop portal. The first time, the
 // desktop asks the user; after that the saved token answers for them.
-func (t *Typer) typeWithPortal(text string) error {
-	if t.refused {
+func (p *Paster) pasteWithPortal() error {
+	if p.refused {
 		return errRefused
 	}
 	conn, err := dbus.ConnectSessionBus()
@@ -38,8 +41,8 @@ func (t *Typer) typeWithPortal(text string) error {
 	}
 	defer conn.Close() // also ends the portal session
 
-	p := &portal{conn: conn, signals: make(chan *dbus.Signal, 16)}
-	conn.Signal(p.signals)
+	desktop := &portal{conn: conn, signals: make(chan *dbus.Signal, 16)}
+	conn.Signal(desktop.signals)
 	if err := conn.AddMatchSignal(
 		dbus.WithMatchInterface("org.freedesktop.portal.Request"),
 		dbus.WithMatchMember("Response"),
@@ -47,7 +50,7 @@ func (t *Typer) typeWithPortal(text string) error {
 		return err
 	}
 
-	results, err := p.request("CreateSession", portalTimeout,
+	results, err := desktop.request("CreateSession", portalTimeout,
 		map[string]dbus.Variant{"session_handle_token": dbus.MakeVariant("voxt")})
 	if err != nil {
 		return err
@@ -62,50 +65,41 @@ func (t *Typer) typeWithPortal(text string) error {
 		"types":        dbus.MakeVariant(keyboard),
 		"persist_mode": dbus.MakeVariant(untilRevoked),
 	}
-	if token, err := os.ReadFile(t.tokenPath); err == nil && len(token) > 0 {
+	if token, err := os.ReadFile(p.permissionPath); err == nil && len(token) > 0 {
 		options["restore_token"] = dbus.MakeVariant(string(token))
 	}
-	if _, err := p.request("SelectDevices", portalTimeout, options, session); err != nil {
+	if _, err := desktop.request("SelectDevices", portalTimeout, options, session); err != nil {
 		return err
 	}
 
-	results, err = p.request("Start", dialogTimeout, map[string]dbus.Variant{}, session, "")
+	results, err = desktop.request("Start", dialogTimeout, map[string]dbus.Variant{}, session, "")
 	if errors.Is(err, errRefused) {
-		t.refused = true
+		p.refused = true
 	}
 	if err != nil {
 		return err
 	}
 	// Each token works once and comes with the next one.
 	if token, ok := results["restore_token"].Value().(string); ok {
-		if err := os.WriteFile(t.tokenPath, []byte(token), 0600); err != nil {
-			log.Printf("Could not keep the typing permission: %v", err)
+		if err := os.WriteFile(p.permissionPath, []byte(token), 0600); err != nil {
+			log.Printf("Could not keep the permission to paste: %v", err)
 		}
 	}
 
 	// The dialog had the focus; let the window get it back.
 	time.Sleep(focusAfterStart)
-	desktop := conn.Object(portalName, portalPath)
-	for _, r := range text {
-		for _, state := range []uint32{1, 0} { // press, release
-			call := desktop.Call(remoteDesktop+"NotifyKeyboardKeysym", 0,
-				session, map[string]dbus.Variant{}, keysym(r), state)
-			if call.Err != nil {
-				return fmt.Errorf("typing stopped: %w", call.Err)
-			}
+	object := conn.Object(portalName, portalPath)
+	for _, key := range []struct {
+		sym   int32
+		state uint32
+	}{{shiftKey, 1}, {insertKey, 1}, {insertKey, 0}, {shiftKey, 0}} {
+		call := object.Call(remoteDesktop+"NotifyKeyboardKeysym", 0,
+			session, map[string]dbus.Variant{}, key.sym, key.state)
+		if call.Err != nil {
+			return fmt.Errorf("pasting failed: %w", call.Err)
 		}
-		time.Sleep(betweenKeys)
 	}
 	return nil
-}
-
-// keysym is the X11 key symbol for a character: Latin-1 as it is, the rest
-// in the Unicode range.
-func keysym(r rune) int32 {
-	if r <= 0xff {
-		return r
-	}
-	return 0x01000000 + r
 }
 
 // portal makes calls that answer later, with a signal.
@@ -127,7 +121,8 @@ func (p *portal) request(method string, timeout time.Duration, options map[strin
 
 	call := p.conn.Object(portalName, portalPath).Call(remoteDesktop+method, 0, append(args, options)...)
 	if call.Err != nil {
-		return nil, fmt.Errorf("the desktop can't type for voxt: %w", call.Err)
+		log.Printf("Portal call %s failed: %v", method, call.Err)
+		return nil, errors.New("this desktop doesn't let voxt paste. Sway needs wtype installed")
 	}
 
 	deadline := time.After(timeout)

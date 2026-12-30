@@ -37,7 +37,8 @@ Run `voxt` once. It writes `~/.config/voxt/config.json`. Get a key from [console
   "hotkey": "F9",
   "recordings_dir": "~/recordings",
   "vocabulary": "Voxt, Groq, PortAudio",
-  "language": ""
+  "language": "",
+  "auto_paste": false
 }
 ```
 
@@ -54,6 +55,8 @@ The key is picked up on your next recording, so you don't have to restart. A cha
 3. Speak.
 4. Press F9 again. You hear a beep and the icon turns green.
 5. When the transcription is back, the text is on your clipboard and a notification shows it for 3 seconds.
+
+With `"auto_paste": true` in the config, voxt also pastes the text where your cursor is. GNOME and KDE ask for permission the first time: on GNOME turn on "Allow Remote Interaction" before you press Share, on KDE press Allow. Sway needs `wtype` (`sudo apt install wtype`). On X11 desktops you paste yourself.
 
 You don't have to wait for step 5 to dictate again. Recordings are transcribed one at a time, in order.
 
@@ -95,6 +98,8 @@ kem cho bhai
 ---
 How are you brother
 ```
+
+Auto-paste presses Shift+Insert, through `wtype` or the desktop portal, with the text in both the clipboard and the primary selection.
 
 The hotkey uses evdev, so it works on Wayland as well as X11. So does the clipboard, with nothing else to install. voxt holds the text, so paste before you quit it.
 

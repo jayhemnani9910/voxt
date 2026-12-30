@@ -13,6 +13,16 @@ import (
 // running for the text to stay there.
 // Returns an error if the text is empty or whitespace only.
 func Copy(text string) error {
+	return write(text)
+}
+
+// CopyPrimary writes the text to the primary selection, the one that a
+// middle click and terminals paste.
+func CopyPrimary(text string) error {
+	return write(text, clipboard.FromPrimary())
+}
+
+func write(text string, opts ...clipboard.Option) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("cannot copy empty text to clipboard")
 	}
@@ -24,7 +34,7 @@ func Copy(text string) error {
 	if err := clipboard.Init(); err != nil {
 		return fmt.Errorf("no clipboard available: %w", err)
 	}
-	if _, err := clipboard.Write(context.Background(), clipboard.FmtText, []byte(text)); err != nil {
+	if _, err := clipboard.Write(context.Background(), clipboard.FmtText, []byte(text), opts...); err != nil {
 		return fmt.Errorf("clipboard write failed: %w", err)
 	}
 	return nil
