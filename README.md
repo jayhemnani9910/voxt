@@ -62,7 +62,7 @@ You don't have to wait for step 5 to dictate again. Recordings are transcribed o
 
 The tray menu can start and stop a recording too. Settings opens the config file.
 
-If Groq can't be reached, or voxt quits before it has the text, the recording is still saved. When voxt says so, run `voxt transcribe`: it goes through every recording that has no text yet and prints the texts; `voxt transcribe file.wav` takes any audio file Groq reads.
+If Groq can't be reached, or voxt quits or crashes before it has the text, the recording is still saved. When voxt says so, run `voxt transcribe`: it goes through every recording that has no text yet and prints the texts; `voxt transcribe file.wav` takes any audio file Groq reads.
 
 `voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec ~/go/bin/voxt` in your config instead.
 

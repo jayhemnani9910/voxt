@@ -148,6 +148,8 @@ func main() {
 		}
 	}()
 
+	go app.quitWithDesktop()
+
 	// Run the tray (blocking)
 	app.tray.Run(func() {
 		if strings.EqualFold(app.config.Hotkey, "none") {
@@ -214,6 +216,14 @@ func (a *App) init() error {
 		log.Printf("Recordings folder not usable: %v", err)
 		a.showError("Can't save recordings in " + cfg.RecordingsDir + ", so they go to " + audio.FallbackDir + ": " + err.Error())
 	}
+
+	if path, err := recorder.RecoverUnfinished(); err != nil {
+		log.Printf("A recording from before a crash is not recovered: %v", err)
+	} else if path != "" {
+		log.Printf("Recovered a recording from before a crash: %s", path)
+		a.rememberUntranscribed(path)
+	}
+	a.tellUntranscribed()
 
 	// Start goroutine to monitor recorder errors
 	go a.monitorRecorderErrors()
@@ -391,6 +401,66 @@ func (a *App) rememberUntranscribed(audioPath string) {
 	}
 	if err := a.database.AddUntranscribed(audioPath); err != nil {
 		log.Printf("Failed to remember %s: %v", audioPath, err)
+	}
+}
+
+// tellUntranscribed says at start that recordings have no text: after a crash
+// or a logout nobody was there to say it.
+func (a *App) tellUntranscribed() {
+	if a.database == nil {
+		return
+	}
+	paths, err := a.database.Untranscribed()
+	if err != nil {
+		log.Printf("Unknown which recordings have no text: %v", err)
+		return
+	}
+	count := 0
+	for _, path := range paths {
+		if _, err := os.Stat(path); err == nil {
+			count++
+		}
+	}
+	switch count {
+	case 0:
+	case 1:
+		a.showError("1 recording has no text yet. To get it, run: voxt transcribe")
+	default:
+		a.showError(fmt.Sprintf("%d recordings have no text yet. To get it, run: voxt transcribe", count))
+	}
+}
+
+// quitWithDesktop quits voxt when the Wayland desktop it was started in ends.
+// Sway leaves the programs it started running, and voxt went on recording
+// after the logout.
+func (a *App) quitWithDesktop() {
+	socket := os.Getenv("WAYLAND_DISPLAY")
+	if socket == "" {
+		return
+	}
+	if !filepath.IsAbs(socket) {
+		socket = filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), socket)
+	}
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		log.Printf("Can't tell when the desktop ends: %v", err)
+		return
+	}
+	for {
+		conn.Read(make([]byte, 1)) // returns when the other side is gone
+		conn.Close()
+		// KDE starts its compositor again after a crash.
+		for try := 0; ; try++ {
+			if conn, err = net.Dial("unix", socket); err == nil {
+				break
+			}
+			if try == 6 {
+				log.Println("The desktop is gone, quitting")
+				a.tray.Quit()
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
 	}
 }
 
@@ -584,6 +654,10 @@ func (a *App) transcribe(audioPath string) (text string, ok bool) {
 
 // deliver puts a text on the clipboard, pastes it if asked to, and shows it.
 func (a *App) deliver(text string) {
+	if a.config.AutoPaste {
+		text += " " // or the next dictation sticks to this one
+	}
+
 	// Copy to clipboard immediately
 	if err := clipboard.Copy(text); err != nil {
 		// Saying "Transcription Complete" here made people paste whatever
