@@ -84,11 +84,6 @@ check:
 		(echo "$(RED)Missing. Install: sudo apt install portaudio19-dev$(NC)" && exit 1)
 	@echo -n "Input group: " && (groups | grep -q input && echo "OK") || \
 		(echo "$(YELLOW)Warning: User not in input group. Run: sudo usermod -a -G input $$USER$(NC)")
-	@if [ -n "$$WAYLAND_DISPLAY" ]; then \
-		echo -n "wl-copy: "; \
-		if command -v wl-copy >/dev/null; then echo "OK"; else \
-			echo "$(YELLOW)Warning: wl-copy not found, so voxt falls back to the X11 clipboard. Install: sudo apt install wl-clipboard$(NC)"; fi; \
-	fi
 	@echo "$(GREEN)All checks passed$(NC)"
 
 # ============================================================================
