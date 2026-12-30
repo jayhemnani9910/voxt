@@ -3,10 +3,13 @@ package audio
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -111,13 +114,16 @@ func (r *Recorder) Start() error {
 	// Open default input device
 	inputBuffer := make([]int16, frameSize)
 
-	stream, err := portaudio.OpenDefaultStream(
-		channels, // input channels
-		0,        // output channels (we're only recording)
-		float64(sampleRate),
-		frameSize,
-		inputBuffer,
-	)
+	stream, err := openStream(inputBuffer)
+	if err != nil {
+		// PortAudio lists the devices only when it starts. A mic plugged in
+		// or a sound server started since then needs a fresh list.
+		log.Printf("No audio stream (%v), looking for devices again", err)
+		portaudio.Terminate()
+		if err = portaudio.Initialize(); err == nil {
+			stream, err = openStream(inputBuffer)
+		}
+	}
 	if err != nil {
 		r.recordingMu.Lock()
 		r.recording = false
@@ -141,6 +147,17 @@ func (r *Recorder) Start() error {
 	go r.record(inputBuffer)
 
 	return nil
+}
+
+// openStream opens the default microphone.
+func openStream(inputBuffer []int16) (*portaudio.Stream, error) {
+	return portaudio.OpenDefaultStream(
+		channels, // input channels
+		0,        // output channels (we're only recording)
+		float64(sampleRate),
+		frameSize,
+		inputBuffer,
+	)
 }
 
 // record continuously reads from the audio stream
@@ -327,13 +344,41 @@ func (r *Recorder) saveWAV(filePath string) error {
 // wavHeaderSize is the size of the header saveWAV writes.
 const wavHeaderSize = 44
 
-// Duration returns the length of a WAV file written by Stop.
+// Duration returns the length of a WAV file written by Stop. Any other audio
+// file is an error.
 func Duration(path string) (time.Duration, error) {
-	info, err := os.Stat(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	header := make([]byte, wavHeaderSize)
+	if _, err := io.ReadFull(file, header); err != nil {
+		return 0, fmt.Errorf("not a voxt recording: %w", err)
+	}
+	if string(header[:4]) != "RIFF" || string(header[36:40]) != "data" ||
+		binary.LittleEndian.Uint32(header[28:]) != sampleRate*channels*bitsPerSample/8 {
+		return 0, fmt.Errorf("not a voxt recording: %s", path)
+	}
+	info, err := file.Stat()
 	if err != nil {
 		return 0, err
 	}
 	return durationOfSize(info.Size()), nil
+}
+
+// LastRecording returns the newest recording under dir.
+func LastRecording(dir string) (string, error) {
+	// Day and time are in the names, so the last by name is the newest.
+	paths, err := fs.Glob(os.DirFS(dir), "*/audio_*.wav")
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", fmt.Errorf("no recordings in %s", dir)
+	}
+	return filepath.Join(dir, slices.Max(paths)), nil
 }
 
 // durationOfSize works out the length from the file size: every recording
