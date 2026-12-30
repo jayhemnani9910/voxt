@@ -15,7 +15,13 @@ The GIF is a walkthrough, not a recording of live dictation. A live run needs a 
 
 ## Setup
 
-The install line puts the binary in `~/go/bin`. It needs Go 1.21 or newer; versions before 1.24 download 1.24 by themselves.
+The install line puts the binary in `~/go/bin`. If your shell can't find `voxt`, add that folder to your `PATH`, then open a new terminal:
+
+```bash
+echo 'export PATH="$PATH:$HOME/go/bin"' >> ~/.bashrc
+```
+
+It needs Go 1.21 or newer; versions before 1.24 download 1.24 by themselves.
 
 voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey your user has to be in the `input` group (or skip it and use a desktop shortcut, see [Usage](#usage)). Log out and back in after this:
 
@@ -23,7 +29,7 @@ voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey you
 sudo usermod -a -G input $USER
 ```
 
-Run `~/go/bin/voxt` once. It writes `~/.config/voxt/config.json`. Get a key from [console.groq.com](https://console.groq.com) and put it in that file:
+Run `voxt` once. It writes `~/.config/voxt/config.json`. Get a key from [console.groq.com](https://console.groq.com) and put it in that file:
 
 ```json
 {
@@ -55,7 +61,7 @@ The tray menu can start and stop a recording too. Settings opens the config file
 
 If Groq can't be reached, or voxt is killed, the recording is still saved. `voxt transcribe` goes through every recording that has no text yet and prints the texts; `voxt transcribe file.wav` takes any audio file Groq reads.
 
-`voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec voxt` in your config instead.
+`voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec ~/go/bin/voxt` in your config instead.
 
 Stock GNOME has no tray. voxt says so once; install the AppIndicator extension to see the icon. It works without it: use the hotkey, and quit with `pkill -x voxt`.
 
@@ -76,7 +82,7 @@ Set `"hotkey": "none"` in the config to turn the built-in hotkey off. Only one v
 ## How it works
 
 1. PortAudio records 16 kHz mono from your default mic, for up to 10 minutes.
-2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`.
+2. The audio is saved as a WAV in `~/recordings/YYYY-MM-DD/`, also when the folder you set can't be written to.
 3. The WAV goes to Groq's `whisper-large-v3`, which detects the language. Parts Whisper scores as likely silence with low confidence are dropped, so noise doesn't turn into "Thank you for watching". If nothing is left, the clipboard stays as it was.
 4. If Whisper heard Hindi, Gujarati or Urdu, or the text has non-Latin letters, it goes to Groq's `openai/gpt-oss-20b`, which romanizes it and adds an English translation after a `---` line. English and other Latin-script text skips this step.
 5. If that call fails, you get the Whisper text as it is, and the log says why.
