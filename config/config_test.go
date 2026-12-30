@@ -76,3 +76,26 @@ func TestLoadReadsVocabulary(t *testing.T) {
 		t.Errorf("Vocabulary = %q", cfg.Vocabulary)
 	}
 }
+
+func TestLoadIgnoresRemovedFields(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	path := filepath.Join(home, ".config", "voxt", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Written by voxt before these three were removed.
+	data := `{"groq_api_key": "test", "hotkey": "F8", "language_mode": "romanized", "overlay_x": -1, "overlay_y": -1}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GroqAPIKey != "test" || cfg.Hotkey != "F8" {
+		t.Errorf("old config read as %+v", cfg)
+	}
+}

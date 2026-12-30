@@ -18,11 +18,8 @@ type Config struct {
 	RecordingsDir string `json:"recordings_dir"`
 	// Vocabulary is sent to Whisper as its prompt: names and terms to spell
 	// right, comma separated.
-	Vocabulary   string `json:"vocabulary"`
-	LanguageMode string `json:"language_mode"`
-	AutoStart    bool   `json:"auto_start"`
-	OverlayX     int    `json:"overlay_x"`
-	OverlayY     int    `json:"overlay_y"`
+	Vocabulary string `json:"vocabulary"`
+	AutoStart  bool   `json:"auto_start"`
 }
 
 // DefaultConfig returns a Config with default values
@@ -31,10 +28,7 @@ func DefaultConfig() *Config {
 		GroqAPIKey:    "",
 		Hotkey:        "F9",
 		RecordingsDir: "~/recordings",
-		LanguageMode:  "romanized",
 		AutoStart:     false,
-		OverlayX:      -1,
-		OverlayY:      -1,
 	}
 }
 
@@ -76,15 +70,6 @@ func Load() (*Config, error) {
 	// Apply defaults for any missing fields
 	if cfg.Hotkey == "" {
 		cfg.Hotkey = "F9"
-	}
-	if cfg.LanguageMode == "" {
-		cfg.LanguageMode = "romanized"
-	}
-	if cfg.OverlayX == 0 {
-		cfg.OverlayX = -1
-	}
-	if cfg.OverlayY == 0 {
-		cfg.OverlayY = -1
 	}
 
 	// Expand ~ in RecordingsDir

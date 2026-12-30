@@ -95,7 +95,7 @@ Recordings and history stay on disk until you delete them. They are readable onl
 | History | `~/.local/share/voxt/history.db` |
 | Recordings | `~/recordings/YYYY-MM-DD/audio_HHMMSS.wav` |
 
-`language_mode`, `auto_start`, `overlay_x` and `overlay_y` also appear in the config file, but the app doesn't use them.
+`auto_start` also appears in the config file, but the app doesn't use it.
 
 ## Other distros
 
