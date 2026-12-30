@@ -48,7 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A recordings folder that can't be written to lost the dictation. voxt now says so at start and saves in `~/.local/share/voxt/recordings`.
 - A connection that died, say by changing Wi-Fi or after the laptop slept, held up every dictation for 5 minutes. voxt now tries again on a new one.
 - With a full disk the dictation was lost. It is now kept in memory and transcribed.
-- A crash or a power cut while recording loses the last second or two, not everything you said. At the next start voxt says which recordings have no text yet.
+- A crash or a power cut while recording loses the last second or two, not everything you said. At the next start voxt says how many recordings have no text yet.
 - On sway and X11 window managers, voxt went on running, and recording, after you logged out.
 - voxt crashed at the next dictation when the session bus was gone.
 - When the only microphone went away while recording, the next dictation crashed voxt.
@@ -71,7 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A recording is saved even if the audio stream fails to stop, e.g. after a USB mic is unplugged.
 - A failed clipboard copy no longer says "Transcription Complete", and voxt no longer writes to an X11 clipboard that failed to start (it could panic).
 - `make assets` works again, and `make build` no longer runs `go mod tidy`.
-- Quitting during a transcription no longer shows a "Can't reach Groq" error.
+- Quitting during a transcription no longer shows a "Transcription failed" error.
 - A second Ctrl+C quits even if cleanup hangs.
 - Groq errors that won't go away on retry (400, 413) show Groq's message.
 
