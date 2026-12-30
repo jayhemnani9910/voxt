@@ -30,18 +30,21 @@ Run `~/go/bin/voxt` once. It writes `~/.config/voxt/config.json`. Get a key from
   "groq_api_key": "your-key-here",
   "hotkey": "F9",
   "recordings_dir": "~/recordings",
-  "vocabulary": "Voxt, Groq, PortAudio"
+  "vocabulary": "Voxt, Groq, PortAudio",
+  "language": ""
 }
 ```
 
 `vocabulary` is optional: names and terms Whisper should spell your way, comma separated. It's sent with each recording, cut to 896 bytes to stay under Whisper's prompt limit.
 
-The key is picked up on your next recording, so you don't have to restart. A changed hotkey needs a restart. If the file has a mistake in it, voxt tells you the line.
+`language` is optional too: a code like `en`, `hi` or `gu` when Whisper keeps guessing wrong, which it does on short clips. Empty means it detects the language.
+
+The key is picked up on your next recording, so you don't have to restart. A changed hotkey or recordings folder needs a restart. If the file has a mistake in it, voxt tells you the line.
 
 ## Usage
 
 1. Run `voxt`. A green icon shows up in the tray.
-2. Press F9. You hear a beep and the icon turns red.
+2. Press F9. The beep means the microphone is on, and the icon turns red.
 3. Speak.
 4. Press F9 again. You hear a beep and the icon turns green.
 5. When the transcription is back, the text is on your clipboard and a notification shows it for 3 seconds.
@@ -50,7 +53,7 @@ You don't have to wait for step 5 to dictate again. Recordings are transcribed o
 
 The tray menu can start and stop a recording too. Settings opens the config file.
 
-If Groq can't be reached, the recording is still saved. `voxt transcribe` tries the last one again and prints the text; `voxt transcribe file.wav` takes any audio file Groq reads.
+If Groq can't be reached, or voxt is killed, the recording is still saved. `voxt transcribe` goes through every recording that has no text yet and prints the texts; `voxt transcribe file.wav` takes any audio file Groq reads.
 
 `voxt autostart on` starts voxt when you log in, on desktops like GNOME and KDE. On sway, put `exec voxt` in your config instead.
 
@@ -58,13 +61,15 @@ Stock GNOME has no tray. voxt says so once; install the AppIndicator extension t
 
 `voxt history` prints your last 20 transcriptions, and `voxt history 50` the last 50.
 
-Any key from F1 to F12 works as the hotkey. It is ignored while Ctrl, Shift, Alt or Super is held, so shortcuts like Ctrl+F9 in other apps don't start a recording. Keyboards you plug in later work too.
+F1 to F12, Pause, ScrollLock and Insert work as the hotkey. The app in front gets the key press too, so pick one it doesn't use. It is ignored while Ctrl, Shift, Alt or Super is held, so shortcuts like Ctrl+F9 in other apps don't start a recording. Keyboards you plug in later work too.
 
 You can also toggle recording with a signal, for example from a shortcut in your desktop's keyboard settings. This works without the `input` group:
 
 ```bash
 pkill -USR1 -x voxt
 ```
+
+On sway, bind it with `bindsym --no-repeat`, or holding the key stops the recording again.
 
 Set `"hotkey": "none"` in the config to turn the built-in hotkey off. Only one voxt runs at a time; a second one exits with "already running".
 

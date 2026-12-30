@@ -58,19 +58,13 @@ type App struct {
 	cancelFunc context.CancelFunc
 }
 
-// retryHint ends a message about recordings that have no text.
-func retryHint(paths ...string) string {
-	hint := " The recording is saved. To get its text, run: voxt transcribe"
-	for _, path := range paths {
-		hint += " '" + path + "'"
-	}
-	return hint
-}
+// retryHint ends a message about a recording that has no text.
+const retryHint = " The recording is saved. To get its text, run: voxt transcribe"
 
 const usage = `Usage:
   voxt                 run the tray app
   voxt history [N]     print the last N transcriptions (default 20)
-  voxt transcribe [F]  transcribe audio files (default: your last recording)
+  voxt transcribe [F]  transcribe audio files (default: recordings without a text)
   voxt autostart on    start voxt when you log in ("off" to stop that)
   voxt version         print the version
 `
@@ -93,6 +87,8 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 
 	if len(os.Args) > 1 {
+		// A dictation shortcut (pkill -USR1 -x voxt) is not for this process.
+		signal.Ignore(syscall.SIGUSR1)
 		os.Exit(runCommand(os.Args[1:]))
 	}
 
@@ -135,8 +131,14 @@ func main() {
 		app.tray.Quit()
 	}()
 	go func() {
+		// Holding the shortcut down repeats it.
+		var last time.Time
 		for range toggleCh {
-			app.toggleRecording()
+			repeated := time.Since(last) < 300*time.Millisecond
+			last = time.Now()
+			if !repeated {
+				app.toggleRecording()
+			}
 		}
 	}()
 
@@ -351,9 +353,31 @@ func (a *App) updateTray() {
 // enqueue hands a saved recording to transcribeQueue. Call it with mu held.
 func (a *App) enqueue(audioPath string) {
 	a.pending = append(a.pending, audioPath)
+	a.rememberUntranscribed(audioPath)
 	select {
 	case a.added <- struct{}{}:
 	default:
+	}
+}
+
+// rememberUntranscribed notes a recording for voxt transcribe, until it has a
+// text. It is written before the upload, so a crash doesn't lose it.
+func (a *App) rememberUntranscribed(audioPath string) {
+	if a.database == nil {
+		return
+	}
+	if err := a.database.AddUntranscribed(audioPath); err != nil {
+		log.Printf("Failed to remember %s: %v", audioPath, err)
+	}
+}
+
+// forgetUntranscribed undoes rememberUntranscribed.
+func (a *App) forgetUntranscribed(audioPath string) {
+	if a.database == nil {
+		return
+	}
+	if err := a.database.MarkTranscribed(audioPath); err != nil {
+		log.Printf("Failed to mark %s as done: %v", audioPath, err)
 	}
 }
 
@@ -396,20 +420,17 @@ func (a *App) startRecording() {
 
 	log.Println("Starting recording...")
 
-	// Update tray icon
-	a.tray.SetRecording()
-
-	// Play start beep
-	a.playBeep("start")
-
 	// Start recording
 	if err := a.recorder.Start(); err != nil {
 		log.Printf("Recording start failed: %v", err)
-		a.updateTray()
-		a.showError("Failed to start recording")
+		a.showError("Failed to start recording: " + err.Error())
 		return
 	}
 	a.recording = true
+	a.updateTray()
+	// The beep means the microphone is on. It used to come first, and words
+	// said right after the key press were lost.
+	go a.playBeep("start")
 }
 
 func (a *App) stopRecording() {
@@ -430,7 +451,7 @@ func (a *App) stopRecording() {
 		a.enqueue(audioPath)
 	}
 	a.updateTray()
-	a.playBeep("stop")
+	go a.playBeep("stop")
 }
 
 // transcribeAndNotify gets the text of one recording onto the clipboard and
@@ -454,17 +475,19 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 			a.transcriber = transcribe.NewTranscriber(cfg.GroqAPIKey)
 		}
 		a.config.Vocabulary = cfg.Vocabulary
+		a.config.Language = cfg.Language
 	}
 	if a.transcriber != nil {
 		a.transcriber.Prompt = a.config.Vocabulary
+		a.transcriber.Language = a.config.Language
 	}
 
 	if a.transcriber == nil {
 		log.Println("No API key configured")
 		if configErr != nil {
-			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + retryHint(audioPath))
+			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + retryHint)
 		} else {
-			a.showError("No Groq API key yet. Add it in Settings." + retryHint(audioPath))
+			a.showError("No Groq API key yet. Add it in Settings." + retryHint)
 		}
 		return true
 	}
@@ -478,7 +501,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		a.showError(failureMessage(err) + retryHint(audioPath))
+		a.showError(failureMessage(err) + retryHint)
 		return true
 	}
 
@@ -486,6 +509,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 	// clipboard as it was.
 	if strings.TrimSpace(text) == "" {
 		log.Println("No speech detected")
+		a.forgetUntranscribed(audioPath)
 		a.showError("No speech detected")
 		return true
 	}
@@ -497,6 +521,7 @@ func (a *App) transcribeAndNotify(audioPath string) bool {
 			log.Printf("Failed to save to database: %v", err)
 		} else {
 			saved = true
+			a.forgetUntranscribed(audioPath)
 		}
 	}
 
@@ -604,13 +629,14 @@ func (a *App) cleanup() {
 		if path, err := a.recorder.Stop(); err == nil {
 			log.Printf("Recording saved but not transcribed: %s", path)
 			a.pending = append(a.pending, path)
+			a.rememberUntranscribed(path)
 		}
 	}
 	pending := a.pending
 	a.mu.Unlock()
 	if len(pending) > 0 {
 		select {
-		case <-a.showError("voxt quit before it had the text of your last dictation." + retryHint(pending...)):
+		case <-a.showError("voxt quit before it had the text of your last dictation." + retryHint):
 		case <-time.After(time.Second):
 		}
 	}
@@ -640,14 +666,7 @@ func runCommand(args []string) int {
 		}
 		return printHistory(limit)
 	case "transcribe":
-		if len(args) == 1 {
-			return transcribeFile("")
-		}
-		code := 0
-		for _, path := range args[1:] {
-			code = max(code, transcribeFile(path))
-		}
-		return code
+		return transcribeCommand(args[1:])
 	case "autostart":
 		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
 			fmt.Fprintln(os.Stderr, "voxt autostart: say on or off")
@@ -670,9 +689,9 @@ func runCommand(args []string) int {
 	}
 }
 
-// transcribeFile transcribes one audio file and prints the text. With no path
-// it takes the newest recording, for when the first try failed.
-func transcribeFile(path string) int {
+// transcribeCommand prints the text of the given audio files, or of every
+// recording that has none yet.
+func transcribeCommand(paths []string) int {
 	fail := func(err error) int {
 		fmt.Fprintf(os.Stderr, "voxt transcribe: %v\n", err)
 		return 1
@@ -684,36 +703,58 @@ func transcribeFile(path string) int {
 	if cfg.GroqAPIKey == "" {
 		return fail(fmt.Errorf("no Groq API key yet, add it in %s", configPathForUser()))
 	}
-	if path == "" {
-		if path, err = audio.LastRecording(cfg.RecordingsDir); err != nil {
+	database, err := db.Init()
+	if err != nil {
+		return fail(err)
+	}
+	defer database.Close()
+
+	if len(paths) == 0 {
+		if paths, err = database.Untranscribed(); err != nil {
 			return fail(err)
 		}
-	}
-	// The history keeps the path; a relative one means nothing later.
-	if path, err = filepath.Abs(path); err != nil {
-		return fail(err)
+		if len(paths) == 0 {
+			fmt.Fprintln(os.Stderr, "Every recording has its text. See: voxt history")
+			return 0
+		}
 	}
 
 	transcriber := transcribe.NewTranscriber(cfg.GroqAPIKey)
 	transcriber.Prompt = cfg.Vocabulary
+	transcriber.Language = cfg.Language
+	code := 0
+	for _, path := range paths {
+		if err := transcribeFile(transcriber, database, path); err != nil {
+			code = fail(fmt.Errorf("%s: %w", path, err))
+		}
+	}
+	return code
+}
+
+// transcribeFile prints the text of one audio file and saves it.
+func transcribeFile(transcriber *transcribe.Transcriber, database *db.DB, path string) error {
+	// The history keeps the path; a relative one means nothing later.
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		database.MarkTranscribed(path) // deleted, so there is nothing to wait for
+		return errors.New("the file is gone")
+	}
 	text, err := transcriber.Transcribe(path)
 	if err != nil {
-		return fail(errors.New(failureMessage(err)))
+		return errors.New(failureMessage(err))
 	}
 	if strings.TrimSpace(text) == "" {
-		return fail(errors.New("no speech detected"))
+		database.MarkTranscribed(path)
+		return errors.New("no speech detected")
 	}
 	fmt.Println(text)
-
-	database, err := db.Init()
-	if err == nil {
-		defer database.Close()
-		err = saveTranscription(database, text, path)
+	if err := saveTranscription(database, text, path); err != nil {
+		return err
 	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "voxt transcribe: not saved in the history: %v\n", err)
-	}
-	return 0
+	return database.MarkTranscribed(path)
 }
 
 // saveTranscription puts a text and its recording in the history.

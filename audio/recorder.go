@@ -4,12 +4,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -367,19 +365,6 @@ func Duration(path string) (time.Duration, error) {
 		return 0, err
 	}
 	return durationOfSize(info.Size()), nil
-}
-
-// LastRecording returns the newest recording under dir.
-func LastRecording(dir string) (string, error) {
-	// Day and time are in the names, so the last by name is the newest.
-	paths, err := fs.Glob(os.DirFS(dir), "????-??-??/audio_*.wav")
-	if err != nil {
-		return "", err
-	}
-	if len(paths) == 0 {
-		return "", fmt.Errorf("no recordings in %s", dir)
-	}
-	return filepath.Join(dir, slices.Max(paths)), nil
 }
 
 // durationOfSize works out the length from the file size: every recording

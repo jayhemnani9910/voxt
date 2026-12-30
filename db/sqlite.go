@@ -80,6 +80,10 @@ func (db *DB) migrate() error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_timestamp ON transcriptions(timestamp DESC);
 	CREATE INDEX IF NOT EXISTS idx_text ON transcriptions(text);
+	CREATE TABLE IF NOT EXISTS untranscribed (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		audio_path TEXT NOT NULL UNIQUE
+	);
 	`
 
 	_, err := db.conn.Exec(schema)
@@ -140,6 +144,37 @@ func (db *DB) Recent(limit int) ([]Transcription, error) {
 		list = append(list, t)
 	}
 	return list, rows.Err()
+}
+
+// AddUntranscribed notes a recording that has no text yet
+func (db *DB) AddUntranscribed(audioPath string) error {
+	_, err := db.conn.Exec("INSERT OR IGNORE INTO untranscribed (audio_path) VALUES (?)", audioPath)
+	return err
+}
+
+// MarkTranscribed removes a recording from the untranscribed ones
+func (db *DB) MarkTranscribed(audioPath string) error {
+	_, err := db.conn.Exec("DELETE FROM untranscribed WHERE audio_path = ?", audioPath)
+	return err
+}
+
+// Untranscribed returns the recordings that have no text yet, oldest first
+func (db *DB) Untranscribed() ([]string, error) {
+	rows, err := db.conn.Query("SELECT audio_path FROM untranscribed ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read untranscribed recordings: %w", err)
+	}
+	defer rows.Close()
+
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, fmt.Errorf("failed to read untranscribed recordings: %w", err)
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
 }
 
 // Close closes the database connection

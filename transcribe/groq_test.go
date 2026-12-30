@@ -511,3 +511,33 @@ func TestTranscribeKeepsWhisperTextWhenFormatIsCutOff(t *testing.T) {
 		t.Errorf("got %q, want the whole Whisper text", got)
 	}
 }
+
+// languageCapture records the language field of the upload.
+type languageCapture struct{ values []string }
+
+func (l *languageCapture) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.ParseMultipartForm(1 << 20); err != nil {
+		return nil, err
+	}
+	l.values = req.MultipartForm.Value["language"]
+	return response(http.StatusOK, `{"text":" "}`), nil
+}
+
+func TestLanguageIsSentOnlyWhenSet(t *testing.T) {
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for language, want := range map[string]int{"": 0, "gu": 1} {
+		capture := &languageCapture{}
+		tr := NewTranscriber("test-key")
+		tr.httpClient = &http.Client{Transport: capture}
+		tr.Language = language
+		if _, err := tr.Transcribe(audio); err != nil {
+			t.Fatal(err)
+		}
+		if len(capture.values) != want || (want == 1 && capture.values[0] != language) {
+			t.Errorf("language %q was sent as %v", language, capture.values)
+		}
+	}
+}

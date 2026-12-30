@@ -13,7 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `"hotkey": "none"` turns the built-in hotkey off. Only one voxt runs at a time.
 - A notice, once, when there is no system tray to show the icon.
 - `vocabulary` setting, sent to Whisper so names come back spelled right.
-- `voxt transcribe [file]` gets the text of a recording that failed, or of any audio file.
+- `voxt transcribe [file...]` gets the text of every recording that has none yet, or of any audio file.
+- `language` setting, for when Whisper guesses wrong.
+- Pause, ScrollLock and Insert as hotkeys.
 - `voxt autostart on` and `off`.
 - The tray menu starts and stops a recording.
 - The history keeps the length of each recording.
@@ -40,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The hotkey during a transcription did nothing. It now starts the next recording, and recordings are transcribed in order.
 - The hotkey works with keyboards that are plugged in, or wake up, after voxt started.
+- Words said right after the key press were lost, because the microphone started after the beep.
+- A second recording within the same second no longer replaces the first.
 - A microphone or sound server that appears after voxt started is found.
 - Copying no longer takes the focus on GNOME, or hangs there. A .deb or tarball build can copy on X11.
 - A retry after a busy answer sends the audio again; it used to send an empty request (#7, by Enes Kartal).

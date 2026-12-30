@@ -21,6 +21,8 @@ type Config struct {
 	// Vocabulary is sent to Whisper as its prompt: names and terms to spell
 	// right, comma separated.
 	Vocabulary string `json:"vocabulary"`
+	// Language is a code like "en" or "gu". Empty lets Whisper detect it.
+	Language string `json:"language"`
 }
 
 // DefaultConfig returns a Config with default values

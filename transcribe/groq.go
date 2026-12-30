@@ -74,6 +74,8 @@ type Transcriber struct {
 	// Prompt is sent to Whisper with each recording: names and words it
 	// should spell the way the user does. Empty sends none.
 	Prompt string
+	// Language is the code of the spoken language. Empty lets Whisper detect it.
+	Language string
 }
 
 // TranscriptionResponse represents the JSON response from Groq API
@@ -421,6 +423,12 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 	if prompt := capPrompt(t.Prompt); prompt != "" {
 		if err := writer.WriteField("prompt", prompt); err != nil {
 			return "", fmt.Errorf("failed to write prompt field: %w", err)
+		}
+	}
+
+	if t.Language != "" {
+		if err := writer.WriteField("language", t.Language); err != nil {
+			return "", fmt.Errorf("failed to write language field: %w", err)
 		}
 	}
 

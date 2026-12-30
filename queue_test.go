@@ -8,10 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/jayhemnani9910/voxt/audio"
 	"github.com/jayhemnani9910/voxt/config"
 	"github.com/jayhemnani9910/voxt/db"
 	"github.com/jayhemnani9910/voxt/transcribe"
@@ -148,31 +148,60 @@ func TestRecordingsAreTranscribedInOrder(t *testing.T) {
 	}
 }
 
-func TestTranscribeCommandTakesTheLastRecording(t *testing.T) {
-	groq := &heldGroq{arrived: make(chan string, 10), release: make(chan struct{})}
-	close(groq.release)
+// flakyGroq answers 500 until ok is set.
+type flakyGroq struct{ ok atomic.Bool }
+
+func (g *flakyGroq) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.ParseMultipartForm(1 << 20); err != nil {
+		return nil, err
+	}
+	status, body := http.StatusInternalServerError, "{}"
+	if g.ok.Load() {
+		status, body = http.StatusOK, `{"text":"`+req.MultipartForm.File["file"][0].Filename+`","language":"english"}`
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestTranscribeCommandFindsWhatFailed(t *testing.T) {
+	groq := &flakyGroq{}
 	a := testApp(t, groq)
-
-	if code := transcribeFile(""); code != 1 {
-		t.Errorf("no recordings: exit code %d, want 1", code)
+	dir := t.TempDir()
+	run := func(name string) {
+		t.Helper()
+		path := writeWAV(t, filepath.Join(dir, name))
+		a.rememberUntranscribed(path)
+		if !a.transcribeAndNotify(path) {
+			t.Fatal("stopped early")
+		}
 	}
-	dir := filepath.Join(os.Getenv("HOME"), "recordings")
-	writeWAV(t, filepath.Join(dir, "2026-12-29", "audio_235959.wav"))
-	writeWAV(t, filepath.Join(dir, "2026-12-30", "audio_090000.wav"))
-	last := writeWAV(t, filepath.Join(dir, "2026-12-30", "audio_101500.wav"))
+	run("one.wav")
+	run("two.wav")
+	groq.ok.Store(true)
+	run("three.wav") // worked, so it must not come again
 
-	if got, err := audio.LastRecording(dir); err != nil || got != last {
-		t.Errorf("LastRecording = %q, %v, want %q", got, err, last)
-	}
-	if code := transcribeFile(""); code != 0 {
+	if code := transcribeCommand(nil); code != 0 {
 		t.Fatalf("exit code %d, want 0", code)
 	}
 	list, err := a.database.Recent(10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].Text != "audio_101500.wav" || list[0].AudioPath != last {
-		t.Errorf("history = %+v, want the last recording", list)
+	if len(list) != 3 || list[2].Text != "three.wav" || list[1].Text != "one.wav" || list[0].Text != "two.wav" {
+		t.Errorf("history = %+v, want three, one, two", list)
+	}
+	if left, err := a.database.Untranscribed(); err != nil || len(left) != 0 {
+		t.Errorf("still untranscribed: %v, %v", left, err)
+	}
+}
+
+func TestTranscribeCommandForgetsDeletedFiles(t *testing.T) {
+	a := testApp(t, &flakyGroq{})
+	a.rememberUntranscribed("/nonexistent/audio.wav")
+	if code := transcribeCommand(nil); code != 1 {
+		t.Errorf("exit code %d, want 1", code)
+	}
+	if left, err := a.database.Untranscribed(); err != nil || len(left) != 0 {
+		t.Errorf("still untranscribed: %v, %v", left, err)
 	}
 }
 
@@ -189,6 +218,9 @@ func TestQuitKeepsWhatHasNoText(t *testing.T) {
 
 	a.cancelFunc()
 	time.Sleep(50 * time.Millisecond) // the queue has stopped by now
+	if left, err := a.database.Untranscribed(); err != nil || len(left) != 2 {
+		t.Errorf("untranscribed = %v, %v, want both recordings", left, err)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.pending) != 2 || a.pending[0] != one || a.pending[1] != two {
