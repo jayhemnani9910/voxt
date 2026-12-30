@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -35,9 +36,7 @@ func (f *fakeGroq) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	f.formatInput = chat.Messages[len(chat.Messages)-1].Content
 	var reply ChatResponse
-	reply.Choices = make([]struct {
-		Message ChatMessage `json:"message"`
-	}, 1)
+	reply.Choices = make([]ChatChoice, 1)
 	reply.Choices[0].Message.Content = f.formatReply
 	body, _ := json.Marshal(reply)
 	return response(f.formatStatus, string(body)), nil
@@ -53,11 +52,6 @@ func response(status int, body string) *http.Response {
 
 func setup(t *testing.T, fake *fakeGroq) (*Transcriber, string) {
 	t.Helper()
-
-	// formatText uses formatClient, which uses the default transport.
-	orig := http.DefaultTransport
-	http.DefaultTransport = fake
-	t.Cleanup(func() { http.DefaultTransport = orig })
 
 	audio := filepath.Join(t.TempDir(), "audio.wav")
 	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
@@ -436,5 +430,84 @@ func TestDoWithRetryResendsBody(t *testing.T) {
 		if body != "audio" {
 			t.Errorf("attempt %d sent body %q, want %q", i+1, body, "audio")
 		}
+	}
+}
+
+// busyServer answers every request with a 429.
+type busyServer struct {
+	retryAfter string
+	calls      int
+}
+
+func (b *busyServer) RoundTrip(*http.Request) (*http.Response, error) {
+	b.calls++
+	resp := response(http.StatusTooManyRequests, "")
+	resp.Header.Set("Retry-After", b.retryAfter)
+	return resp, nil
+}
+
+func TestDoWithRetryReportsLongWaits(t *testing.T) {
+	fake := &busyServer{retryAfter: "340"}
+	tr := NewTranscriber("test-key")
+	req, err := http.NewRequest(http.MethodPost, groqAPIEndpoint, strings.NewReader("audio"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tr.doWithRetry(context.Background(), req, &http.Client{Transport: fake})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("err = %v, want an *APIError", err)
+	}
+	if apiErr.RetryAfter != 340*time.Second {
+		t.Errorf("RetryAfter = %v, want 340s", apiErr.RetryAfter)
+	}
+	if fake.calls != 1 {
+		t.Errorf("made %d calls, want 1", fake.calls)
+	}
+}
+
+func TestDoWithRetryReadsFractionalSeconds(t *testing.T) {
+	fake := &busyServer{retryAfter: "0.01"}
+	tr := NewTranscriber("test-key")
+	req, err := http.NewRequest(http.MethodPost, groqAPIEndpoint, strings.NewReader("audio"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := tr.doWithRetry(context.Background(), req, &http.Client{Transport: fake}); err == nil {
+		t.Fatal("want an error after the last retry")
+	}
+	if fake.calls != maxRetries+1 {
+		t.Errorf("made %d calls, want %d", fake.calls, maxRetries+1)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("took %v, want the waits Groq asked for", took)
+	}
+}
+
+// cutOff answers the format call with a reply that hit the output limit.
+type cutOff struct{}
+
+func (cutOff) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.String() == groqAPIEndpoint {
+		return response(http.StatusOK, `{"text":"kem cho bhai, and much more"}`), nil
+	}
+	return response(http.StatusOK, `{"choices":[{"finish_reason":"length","message":{"content":"kem cho"}}]}`), nil
+}
+
+func TestTranscribeKeepsWhisperTextWhenFormatIsCutOff(t *testing.T) {
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranscriber("test-key")
+	tr.httpClient = &http.Client{Transport: cutOff{}}
+	got, err := tr.Transcribe(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "kem cho bhai, and much more" {
+		t.Errorf("got %q, want the whole Whisper text", got)
 	}
 }

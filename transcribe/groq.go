@@ -64,7 +64,7 @@ Only output the processed text, nothing else.`
 	initialRetryDelay = 1 * time.Second
 	maxRetryDelay     = 10 * time.Second
 	defaultTimeout    = 300 * time.Second // 5 minutes
-	formatTimeout     = 30 * time.Second  // short text, fast model
+	formatTimeout     = 30 * time.Second  // short text, fast model; covers its retries too
 )
 
 // Transcriber handles audio transcription using Groq's Whisper API
@@ -165,6 +165,8 @@ type ErrorResponse struct {
 type APIError struct {
 	StatusCode int
 	Message    string
+	// RetryAfter is how long Groq asked to wait, if it said so.
+	RetryAfter time.Duration
 }
 
 func (e *APIError) Error() string {
@@ -190,9 +192,13 @@ type ChatRequest struct {
 
 // ChatResponse represents a chat completion response
 type ChatResponse struct {
-	Choices []struct {
-		Message ChatMessage `json:"message"`
-	} `json:"choices"`
+	Choices []ChatChoice `json:"choices"`
+}
+
+// ChatChoice is one reply. FinishReason is "length" when it was cut off.
+type ChatChoice struct {
+	Message      ChatMessage `json:"message"`
+	FinishReason string      `json:"finish_reason"`
 }
 
 // NewTranscriber creates a new Transcriber instance with the provided API key
@@ -245,12 +251,17 @@ func (t *Transcriber) doWithRetry(ctx context.Context, req *http.Request, client
 		// Handle rate limiting (429) and service unavailable (503)
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			resp.Body.Close()
-			if retryAfter := resp.Header.Get("Retry-After"); retryAfter != "" {
-				if seconds, err := strconv.Atoi(retryAfter); err == nil {
-					delay = time.Duration(seconds) * time.Second
-				}
+			apiErr := &APIError{StatusCode: resp.StatusCode, Message: http.StatusText(resp.StatusCode)}
+			if seconds, err := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64); err == nil && seconds >= 0 {
+				apiErr.RetryAfter = time.Duration(seconds * float64(time.Second))
+				delay = apiErr.RetryAfter
 			}
-			lastErr = &APIError{StatusCode: resp.StatusCode, Message: "rate limited"}
+			// An hourly or daily limit asks for minutes. Waiting that long
+			// here looks like voxt hangs, so report it instead.
+			if delay > maxRetryDelay {
+				return nil, apiErr
+			}
+			lastErr = apiErr
 			continue
 		}
 
@@ -262,6 +273,10 @@ func (t *Transcriber) doWithRetry(ctx context.Context, req *http.Request, client
 
 // formatText sends text to the format model to add separator between romanized and English
 func (t *Transcriber) formatText(ctx context.Context, text string) (string, error) {
+	// The Whisper text is already here; don't hold it back for long.
+	ctx, cancel := context.WithTimeout(ctx, formatTimeout)
+	defer cancel()
+
 	// Create chat request
 	chatReq := ChatRequest{
 		Model:           formatModel,
@@ -287,9 +302,7 @@ func (t *Transcriber) formatText(ctx context.Context, text string) (string, erro
 	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.apiKey))
 	req.Header.Set("Content-Type", "application/json")
 
-	// Use retry logic for the format API (shorter timeout)
-	formatClient := &http.Client{Timeout: formatTimeout}
-	resp, err := t.doWithRetry(ctx, req, formatClient)
+	resp, err := t.doWithRetry(ctx, req, t.httpClient)
 	if err != nil {
 		return text, err // Return original on error
 	}
@@ -316,6 +329,12 @@ func (t *Transcriber) formatText(ctx context.Context, text string) (string, erro
 
 	if len(chatResp.Choices) == 0 {
 		return text, nil
+	}
+
+	// A long dictation can hit the model's output limit. Half of it formatted
+	// is worse than all of it plain.
+	if reason := chatResp.Choices[0].FinishReason; reason == "length" {
+		return text, fmt.Errorf("format reply was cut off")
 	}
 
 	formatted := strings.TrimSpace(chatResp.Choices[0].Message.Content)
@@ -345,6 +364,14 @@ func (t *Transcriber) TranscribeWithContext(ctx context.Context, audioPath strin
 		return "", ctx.Err()
 	default:
 	}
+
+	// One limit for all attempts together, not five minutes for each.
+	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	defer cancel()
+
+	// A connection kept from before the laptop slept is dead, but looks
+	// alive until a request on it times out. Start with a new one.
+	t.httpClient.CloseIdleConnections()
 
 	// Validate the audio file exists and check size
 	fileInfo, err := os.Stat(audioPath)

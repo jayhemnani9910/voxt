@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jayhemnani9910/voxt/transcribe"
 )
@@ -19,7 +20,8 @@ func TestFailureMessage(t *testing.T) {
 		want string
 	}{
 		{"bad key", &transcribe.APIError{StatusCode: 401, Message: "Invalid API Key"}, "rejected the API key"},
-		{"rate limit after retries", fmt.Errorf("network error: %w", fmt.Errorf("failed after 3 retries: %w", &transcribe.APIError{StatusCode: 429, Message: "rate limited"})), "rate limit"},
+		{"rate limit after retries", fmt.Errorf("network error: %w", fmt.Errorf("failed after 3 retries: %w", &transcribe.APIError{StatusCode: 429, Message: "rate limited"})), "in a minute"},
+		{"hourly limit", &transcribe.APIError{StatusCode: 429, RetryAfter: 340 * time.Second}, "in 6 minutes"},
 		{"server error", &transcribe.APIError{StatusCode: 500, Message: "oops"}, "error (500)"},
 		{"timeout", fmt.Errorf("network error: %w", context.DeadlineExceeded), "in time"},
 		{"offline", fmt.Errorf("network error: %w", &net.OpError{Op: "dial", Err: errors.New("no route to host")}), "Can't reach Groq"},

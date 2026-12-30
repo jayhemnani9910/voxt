@@ -646,7 +646,7 @@ func failureMessage(err error) string {
 	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized:
 		return "Groq rejected the API key. Check it in Settings."
 	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests:
-		return "Groq rate limit reached. Try again in a minute."
+		return "Groq rate limit reached. Try again in " + waitTime(apiErr.RetryAfter) + "."
 	case errors.As(err, &apiErr) && apiErr.StatusCode >= 500:
 		return fmt.Sprintf("Groq returned an error (%d). Try again.", apiErr.StatusCode)
 	case errors.As(err, &apiErr):
@@ -665,4 +665,13 @@ func failureMessage(err error) string {
 		return "Can't reach Groq. Check your internet connection."
 	}
 	return "Transcription failed: " + err.Error()
+}
+
+// waitTime says how long to wait in whole minutes, at least one.
+func waitTime(d time.Duration) string {
+	minutes := int((d + time.Minute - 1) / time.Minute)
+	if minutes <= 1 {
+		return "a minute"
+	}
+	return fmt.Sprintf("%d minutes", minutes)
 }
