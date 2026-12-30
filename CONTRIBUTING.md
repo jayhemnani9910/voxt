@@ -5,7 +5,7 @@
 You need Go 1.21 or newer (before 1.24 it downloads 1.24 by itself) and the system libraries. On Ubuntu or Debian:
 
 ```bash
-sudo apt install -y git golang-go gcc pkg-config portaudio19-dev
+sudo apt install -y git golang-go gcc make pkg-config portaudio19-dev
 git clone https://github.com/jayhemnani9910/voxt.git
 cd voxt
 make check

@@ -21,7 +21,7 @@ The install line puts the binary in `~/go/bin`. If your shell can't find `voxt`,
 echo 'export PATH="$PATH:$HOME/go/bin"' >> ~/.bashrc
 ```
 
-It needs Go 1.21 or newer; versions before 1.24 download 1.24 by themselves.
+It needs Go 1.21 or newer; versions before 1.24 download 1.24 by themselves. Debian 12 has 1.19; install `golang-go` from bookworm-backports there. If voxt finds no microphone on a PipeWire desktop, install `pipewire-alsa`.
 
 voxt reads the hotkey directly from `/dev/input`, so for the built-in hotkey your user has to be in the `input` group (or skip it and use a desktop shortcut, see [Usage](#usage)). Log out and back in after this:
 
@@ -78,7 +78,7 @@ You can also toggle recording with a signal, for example from a shortcut in your
 pkill -USR1 -x voxt
 ```
 
-On sway, bind it with `bindsym --no-repeat`, or holding the key stops the recording again.
+Presses less than 0.7 seconds apart count as one, so holding the key does no harm.
 
 Set `"hotkey": "none"` in the config to turn the built-in hotkey off, for example when a desktop shortcut uses the same key: both at once start and stop the recording. Only one voxt runs at a time; a second one exits with "already running".
 
@@ -142,7 +142,7 @@ make build      # build ./voxt
 make test       # run the tests
 make install    # copy to /usr/local/bin, asks for sudo
 make autostart  # start on login, expects the /usr/local/bin copy (or use voxt autostart on)
-make help       # list every target
+make help       # list the main targets
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to work on it.

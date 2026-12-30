@@ -23,10 +23,10 @@ SRC := $(shell find . -name '*.go' -type f)
 ASSETS := $(wildcard assets/*.png assets/*.wav)
 
 # Colors for output
-GREEN := \033[0;32m
-YELLOW := \033[0;33m
-RED := \033[0;31m
-NC := \033[0m # No Color
+GREEN := $(shell printf '\033[0;32m')
+YELLOW := $(shell printf '\033[0;33m')
+RED := $(shell printf '\033[0;31m')
+NC := $(shell printf '\033[0m')
 
 .PHONY: all build release debug clean install uninstall run deps check assets help desktop autostart
 
@@ -76,6 +76,10 @@ deps:
 check:
 	@echo "$(GREEN)Checking system requirements...$(NC)"
 	@echo -n "Go: " && $(GO) version || (echo "$(RED)Go not found$(NC)" && exit 1)
+	@v=$$($(GO) env GOVERSION | sed 's/^go//'); [ "$$(printf '1.21\n%s\n' "$$v" | sort -V | head -1)" = 1.21 ] || \
+		(echo "$(RED)Go $$v is too old, voxt needs 1.21 or newer$(NC)" && exit 1)
+	@echo -n "C compiler: " && (command -v $$($(GO) env CC) >/dev/null && echo "OK") || \
+		(echo "$(RED)Missing. Install: sudo apt install gcc$(NC)" && exit 1)
 	# PortAudio package names vary by distro:
 	#   Debian, Ubuntu: portaudio19-dev
 	#   Fedora:         portaudio-devel
@@ -245,8 +249,8 @@ package: release
 	@cp $(BINARY_NAME) $(BUILD_DIR)/voxt-$(VERSION)/
 	@cp README.md $(BUILD_DIR)/voxt-$(VERSION)/ 2>/dev/null || true
 	@echo "#!/bin/bash" > $(BUILD_DIR)/voxt-$(VERSION)/install.sh
-	@echo "sudo install -Dm755 voxt /usr/local/bin/voxt" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
-	@echo "echo 'Installed to /usr/local/bin/voxt'" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
+	@echo 'cd "$$(dirname "$$0")" && sudo install -Dm755 voxt /usr/local/bin/voxt &&' >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
+	@echo "echo 'Installed to /usr/local/bin/voxt. It needs PortAudio: libportaudio2 on Debian and Ubuntu, portaudio on Fedora'" >> $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@chmod +x $(BUILD_DIR)/voxt-$(VERSION)/install.sh
 	@cd $(BUILD_DIR) && tar -czvf voxt-$(VERSION)-linux-$(GOARCH).tar.gz voxt-$(VERSION)
 	@echo "$(GREEN)Package created: $(BUILD_DIR)/voxt-$(VERSION)-linux-$(GOARCH).tar.gz$(NC)"
@@ -267,7 +271,7 @@ deb: release
 	@echo "Priority: optional" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
 	@echo "Architecture: $(DEB_ARCH)" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
 	@echo "Depends: libc6, libportaudio2" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
-	@echo "Recommends: pulseaudio-utils" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
+	@echo "Recommends: pulseaudio-utils, pipewire-alsa | libasound2-plugins" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
 	@echo "Suggests: wtype" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
 	@echo "Homepage: https://github.com/jayhemnani9910/voxt" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control
 	@echo "Maintainer: Jay Hemnani <jayhemnani9910@users.noreply.github.com>" >> $(BUILD_DIR)/deb/voxt_$(VERSION)_$(DEB_ARCH)/DEBIAN/control

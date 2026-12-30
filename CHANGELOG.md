@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Notifications go away by themselves on sway and other desktops that keep to the time voxt asks for.
 - Settings opens your text editor, not the browser.
 - When the format model gives no translation, or refuses, the text from Whisper stays above its reply.
+- Holding a desktop shortcut down no longer stops the recording it started.
 - At the 10 minute cap you hear the stop beep and are told that the text is on the way.
 - A mistake made in the config file while voxt runs is shown.
 - A microphone or sound server that appears after voxt started is found.
