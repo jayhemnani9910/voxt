@@ -51,8 +51,9 @@ func Init() (*DB, error) {
 	}
 
 	conn.SetMaxOpenConns(25)
-	conn.SetMaxIdleConns(5)
-	conn.SetConnMaxLifetime(5 * time.Minute)
+	// The user may delete the file to clear the history. A connection that
+	// stays open would go on writing into the deleted one, without an error.
+	conn.SetMaxIdleConns(0)
 
 	db := &DB{conn: conn, path: dbPath}
 
@@ -73,7 +74,8 @@ func DataDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "voxt"), nil
 }
 
-// migrate creates the database schema
+// migrate creates the database schema. Writes call it too, in case the file
+// was deleted while voxt runs.
 func (db *DB) migrate() error {
 	schema := `
 	CREATE TABLE IF NOT EXISTS transcriptions (
@@ -97,6 +99,9 @@ func (db *DB) migrate() error {
 
 // Save stores a new transcription record
 func (db *DB) Save(text, audioPath string, durationMS int64) (*Transcription, error) {
+	if err := db.migrate(); err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
@@ -153,6 +158,9 @@ func (db *DB) Recent(limit int) ([]Transcription, error) {
 
 // AddUntranscribed notes a recording that has no text yet
 func (db *DB) AddUntranscribed(audioPath string) error {
+	if err := db.migrate(); err != nil {
+		return err
+	}
 	_, err := db.conn.Exec("INSERT OR IGNORE INTO untranscribed (audio_path) VALUES (?)", audioPath)
 	return err
 }

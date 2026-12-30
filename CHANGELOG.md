@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A recordings folder that can't be written to lost the dictation. voxt now says so at start and saves in `~/.local/share/voxt/recordings`.
 - A connection that died, say by changing Wi-Fi or after the laptop slept, held up every dictation for 5 minutes. voxt now tries again on a new one.
 - With a full disk the dictation was lost. It is now kept in memory and transcribed.
+- After deleting the history while voxt ran, new texts were in no history until a restart.
 - A crash or a power cut while recording loses the last second or two, not everything you said. At the next start voxt says how many recordings have no text yet.
 - On sway and X11 window managers, voxt went on running, and recording, after you logged out.
 - voxt crashed at the next dictation when the session bus was gone.

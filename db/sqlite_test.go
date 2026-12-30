@@ -82,3 +82,50 @@ func TestInitClosesTheFolderToOthers(t *testing.T) {
 		t.Errorf("mode %v, %v, want 0700", info.Mode(), err)
 	}
 }
+
+// Deleting the history is how a user clears it. voxt may be running.
+func TestWritesAfterTheFileIsDeleted(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	database, err := Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	remove := func() {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(home, ".local", "share", "voxt", "history.db*"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no history to delete: %v", err)
+		}
+		for _, file := range files {
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := database.Save("old", "/tmp/old.wav", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	remove()
+	if err := database.AddUntranscribed("/tmp/waiting.wav"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := Init() // voxt transcribe, voxt history
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if paths, err := other.Untranscribed(); err != nil || len(paths) != 1 {
+		t.Errorf("waiting = %v, %v, want the new recording", paths, err)
+	}
+
+	remove()
+	if _, err := database.Save("new", "/tmp/new.wav", 0); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := other.Recent(10); err != nil || len(list) != 1 || list[0].Text != "new" {
+		t.Errorf("history = %+v, %v, want only the new text", list, err)
+	}
+}
