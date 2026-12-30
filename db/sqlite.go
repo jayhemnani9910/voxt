@@ -28,7 +28,7 @@ type DB struct {
 // Init creates and initializes the database
 func Init() (*DB, error) {
 	// Create data directory
-	dataDir, err := getDataDir()
+	dataDir, err := DataDir()
 	if err != nil {
 		return nil, err
 	}
@@ -59,8 +59,8 @@ func Init() (*DB, error) {
 	return db, nil
 }
 
-// getDataDir returns ~/.local/share/voxt
-func getDataDir() (string, error) {
+// DataDir returns ~/.local/share/voxt
+func DataDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("failed to get home directory: %w", err)

@@ -35,15 +35,6 @@ var soundFS embed.FS
 //go:embed assets/icon_idle.png assets/icon_recording.png
 var iconFS embed.FS
 
-// AppState represents the current state of the application
-type AppState int
-
-const (
-	StateIdle AppState = iota
-	StateRecording
-	StateTranscribing
-)
-
 type App struct {
 	// UI components
 	tray     *tray.Tray
@@ -56,16 +47,24 @@ type App struct {
 	database       *db.DB
 	hotkeyListener *hotkey.HotkeyListener
 
-	// State
-	state      AppState
+	// State. Recordings wait in queue and are transcribed one at a time, in
+	// order, so a new one can start while the last is still at Groq.
+	recording  bool
+	waiting    int // recordings queued or being transcribed
+	queue      chan string
 	mu         sync.Mutex
 	ctx        context.Context
 	cancelFunc context.CancelFunc
 }
 
+// savedHint ends a message about a recording that was not transcribed.
+const savedHint = " The recording is saved. To try it again, run: voxt transcribe"
+
 const usage = `Usage:
   voxt                 run the tray app
   voxt history [N]     print the last N transcriptions (default 20)
+  voxt transcribe [F]  transcribe an audio file (default: your last recording)
+  voxt autostart on    start voxt when you log in ("off" to stop that)
   voxt version         print the version
 `
 
@@ -97,9 +96,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	app := &App{
-		state: StateIdle,
-	}
+	app := &App{}
 
 	// Caught before init: a shortcut pressed while voxt is still starting
 	// would otherwise kill it (SIGUSR1's default action).
@@ -119,6 +116,10 @@ func main() {
 	// playing a beep or stopping the stream.
 	quitCh := make(chan os.Signal, 1)
 	signal.Notify(quitCh, syscall.SIGINT, syscall.SIGTERM)
+	// Closing the terminal voxt runs in, unless it was started with nohup.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(quitCh, syscall.SIGHUP)
+	}
 	go func() {
 		sig := <-quitCh
 		// A second Ctrl+C kills voxt, in case cleanup hangs.
@@ -147,6 +148,7 @@ func main() {
 func (a *App) init() error {
 	// Initialize context
 	a.ctx, a.cancelFunc = context.WithCancel(context.Background())
+	a.queue = make(chan string, 100)
 
 	// Load config
 	cfg, err := config.Load()
@@ -154,6 +156,7 @@ func (a *App) init() error {
 		log.Printf("Config load warning: %v", err)
 		cfg = config.DefaultConfig()
 	}
+	configErr := err
 	a.config = cfg
 
 	// Initialize database
@@ -177,7 +180,9 @@ func (a *App) init() error {
 	}
 
 	// Say it now, not after the user has dictated something.
-	if cfg.GroqAPIKey == "" {
+	if configErr != nil {
+		a.showError("Can't read " + configPathForUser() + ", " + configErr.Error())
+	} else if cfg.GroqAPIKey == "" {
 		log.Println("No API key configured - set it in settings")
 		a.showError("No Groq API key yet. Add it in Settings (" + configPathForUser() + ").")
 	}
@@ -208,11 +213,10 @@ func (a *App) init() error {
 	// Create tray
 	a.tray = tray.NewTray(idleIcon, recordingIcon)
 	a.tray.SetOnSettings(a.showSettings)
+	a.tray.SetOnToggle(a.toggleRecording)
+	go a.transcribeQueue()
 
-	if ok, err := tray.HostAvailable(); err == nil && !ok {
-		log.Println("No tray host on the session bus; the tray icon won't show")
-		a.showError("No system tray found, so the voxt icon won't show. On GNOME, install the AppIndicator extension. Quit with: pkill -x voxt")
-	}
+	go a.checkTray()
 
 	// Initialize hotkey listener. "none" turns it off for people who toggle
 	// with a desktop shortcut instead and don't want the input group.
@@ -241,10 +245,50 @@ func (a *App) init() error {
 	return nil
 }
 
-// showError shows an error notification if notifications work.
-func (a *App) showError(message string) {
-	if a.notifier != nil {
-		a.notifier.ShowError(message)
+// showError shows an error notification if notifications work. It does not
+// wait for it: while the desktop is still starting, that can take a while.
+func (a *App) showError(message string) <-chan struct{} {
+	done := make(chan struct{})
+	if a.notifier == nil {
+		close(done)
+		return done
+	}
+	go func() {
+		defer close(done)
+		if err := a.notifier.ShowError(message); err != nil {
+			log.Printf("Failed to show notification: %v", err)
+		}
+	}()
+	return done
+}
+
+// trayWait gives the desktop time to start its tray after a login.
+const trayWait = 10 * time.Second
+
+// checkTray warns when nothing shows tray icons, as on stock GNOME. The
+// notification comes once, not on every start; the log says it each time.
+func (a *App) checkTray() {
+	select {
+	case <-a.ctx.Done():
+		return
+	case <-time.After(trayWait):
+	}
+	if ok, err := tray.HostAvailable(); err != nil || ok {
+		return
+	}
+	log.Println("No system tray found; the tray icon won't show")
+
+	dataDir, err := db.DataDir()
+	if err != nil {
+		return
+	}
+	marker := filepath.Join(dataDir, "no-tray-notice-shown")
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	a.showError("No system tray found, so the voxt icon won't show. On GNOME, install the AppIndicator extension. Quit with: pkill -x voxt")
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		log.Printf("Could not remember the tray notice: %v", err)
 	}
 }
 
@@ -259,23 +303,19 @@ func (a *App) monitorRecorderErrors() {
 		case err := <-a.recorder.ErrChan:
 			if err != nil {
 				log.Printf("Recorder error: %v", err)
-				if a.notifier != nil {
-					a.notifier.ShowError("Recording error: " + err.Error())
-				}
+				a.showError("Recording error: " + err.Error())
 				// The recorder goroutine has exited but the recorder still counts
 				// as recording; Stop clears that (or every later Start fails) and
 				// saves what was captured, e.g. at the 10 minute cap.
 				a.mu.Lock()
-				if a.state == StateRecording {
+				if a.recording {
+					a.recording = false
 					if audioPath, err := a.recorder.Stop(); err == nil {
-						a.state = StateTranscribing
-						a.tray.SetTranscribing()
-						go a.transcribeAndNotify(audioPath)
+						a.enqueue(audioPath)
 					} else {
-						a.tray.SetIdle()
 						log.Printf("Recording stop after error failed: %v", err)
-						a.state = StateIdle
 					}
+					a.updateTray()
 				}
 				a.mu.Unlock()
 			}
@@ -287,22 +327,51 @@ func (a *App) toggleRecording() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	switch a.state {
-	case StateIdle:
-		a.startRecording()
-	case StateRecording:
+	if a.recording {
 		a.stopRecording()
-	case StateTranscribing:
-		// Ignore - already processing
+	} else {
+		a.startRecording()
+	}
+}
+
+// updateTray shows what voxt is doing. Call it with mu held.
+func (a *App) updateTray() {
+	switch {
+	case a.recording:
+		a.tray.SetRecording()
+	case a.waiting > 0:
+		a.tray.SetTranscribing()
+	default:
+		a.tray.SetIdle()
+	}
+}
+
+// enqueue hands a saved recording to transcribeQueue. Call it with mu held.
+func (a *App) enqueue(audioPath string) {
+	a.waiting++
+	a.queue <- audioPath
+}
+
+// transcribeQueue transcribes recordings one by one until voxt quits.
+func (a *App) transcribeQueue() {
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case audioPath := <-a.queue:
+			a.transcribeAndNotify(audioPath)
+			a.mu.Lock()
+			a.waiting--
+			a.updateTray()
+			a.mu.Unlock()
+		}
 	}
 }
 
 func (a *App) startRecording() {
 	if a.recorder == nil {
 		log.Println("Recorder not available")
-		if a.notifier != nil {
-			a.notifier.ShowError("Microphone not available")
-		}
+		a.showError("Microphone not available")
 		return
 	}
 
@@ -314,19 +383,14 @@ func (a *App) startRecording() {
 	// Play start beep
 	a.playBeep("start")
 
-	// Set state before starting recording
-	a.state = StateRecording
-
 	// Start recording
 	if err := a.recorder.Start(); err != nil {
 		log.Printf("Recording start failed: %v", err)
-		a.state = StateIdle
-		a.tray.SetIdle()
-		if a.notifier != nil {
-			a.notifier.ShowError("Failed to start recording")
-		}
+		a.updateTray()
+		a.showError("Failed to start recording")
 		return
 	}
+	a.recording = true
 }
 
 func (a *App) stopRecording() {
@@ -337,35 +401,20 @@ func (a *App) stopRecording() {
 	log.Println("Stopping recording...")
 
 	// Stop recording before the beep, so the beep is not in the audio
+	a.recording = false
 	audioPath, err := a.recorder.Stop()
-	a.playBeep("stop")
 	if err != nil {
 		log.Printf("Recording stop failed: %v", err)
-		a.tray.SetIdle()
-		a.state = StateIdle
-		if a.notifier != nil {
-			a.notifier.ShowError("Failed to save recording")
-		}
-		return
+		a.showError("Failed to save recording")
+	} else {
+		log.Printf("Audio saved: %s", audioPath)
+		a.enqueue(audioPath)
 	}
-
-	log.Printf("Audio saved: %s", audioPath)
-
-	a.state = StateTranscribing
-	a.tray.SetTranscribing()
-
-	// Transcribe in background
-	go a.transcribeAndNotify(audioPath)
+	a.updateTray()
+	a.playBeep("stop")
 }
 
 func (a *App) transcribeAndNotify(audioPath string) {
-	defer func() {
-		a.mu.Lock()
-		a.state = StateIdle
-		a.tray.SetIdle()
-		a.mu.Unlock()
-	}()
-
 	// Check context before starting
 	if a.ctx.Err() != nil {
 		log.Println("Transcription cancelled: context done")
@@ -375,7 +424,10 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	// The key may have been added or corrected in Settings since startup;
 	// pick it up. Only checking for an empty key kept a mistyped one until
 	// restart. The vocabulary is reread the same way.
-	if cfg, err := config.Load(); err == nil {
+	cfg, configErr := config.Load()
+	if configErr != nil {
+		log.Printf("Config not reread: %v", configErr)
+	} else {
 		if cfg.GroqAPIKey != "" && cfg.GroqAPIKey != a.config.GroqAPIKey {
 			a.config.GroqAPIKey = cfg.GroqAPIKey
 			a.transcriber = transcribe.NewTranscriber(cfg.GroqAPIKey)
@@ -386,18 +438,12 @@ func (a *App) transcribeAndNotify(audioPath string) {
 		a.transcriber.Prompt = a.config.Vocabulary
 	}
 
-	if a.config.GroqAPIKey == "" {
-		log.Println("No API key configured")
-		if a.notifier != nil {
-			a.notifier.ShowError("No API key configured. Set it in Settings.")
-		}
-		return
-	}
-
 	if a.transcriber == nil {
-		log.Println("Transcriber not initialized - API key may be empty")
-		if a.notifier != nil {
-			a.notifier.ShowError("API key not configured")
+		log.Println("No API key configured")
+		if configErr != nil {
+			a.showError("Can't read " + configPathForUser() + ", " + configErr.Error() + savedHint)
+		} else {
+			a.showError("No Groq API key yet. Add it in Settings." + savedHint)
 		}
 		return
 	}
@@ -411,7 +457,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	}
 	if err != nil {
 		log.Printf("Transcription failed: %v", err)
-		a.showError(failureMessage(err))
+		a.showError(failureMessage(err) + savedHint)
 		return
 	}
 
@@ -426,11 +472,7 @@ func (a *App) transcribeAndNotify(audioPath string) {
 	// Save to database
 	saved := false
 	if a.database != nil {
-		length, err := audio.Duration(audioPath)
-		if err != nil {
-			log.Printf("Failed to read the recording's length: %v", err)
-		}
-		if _, err := a.database.Save(text, audioPath, length.Milliseconds()); err != nil {
+		if err := saveTranscription(a.database, text, audioPath); err != nil {
 			log.Printf("Failed to save to database: %v", err)
 		} else {
 			saved = true
@@ -453,9 +495,11 @@ func (a *App) transcribeAndNotify(audioPath string) {
 
 	// Show notification
 	if a.notifier != nil {
-		if err := a.notifier.ShowTranscription(text); err != nil {
-			log.Printf("Failed to show notification: %v", err)
-		}
+		go func() {
+			if err := a.notifier.ShowTranscription(text); err != nil {
+				log.Printf("Failed to show notification: %v", err)
+			}
+		}()
 	}
 }
 
@@ -511,12 +555,12 @@ func (a *App) showSettings() {
 		return
 	}
 	log.Printf("Opening settings: %s", configPath)
-	cmd := exec.Command("xdg-open", configPath)
-	if err := cmd.Start(); err != nil {
-		log.Printf("Failed to open settings: %v", err)
-		return
-	}
-	go cmd.Wait() // reap the child
+	go func() {
+		if err := exec.Command("xdg-open", configPath).Run(); err != nil {
+			log.Printf("Failed to open settings: %v", err)
+			a.showError("Couldn't open an editor. The settings are in " + configPath)
+		}
+	}()
 }
 
 func (a *App) cleanup() {
@@ -530,16 +574,25 @@ func (a *App) cleanup() {
 	if a.hotkeyListener != nil {
 		a.hotkeyListener.Stop()
 	}
-	if a.recorder != nil {
-		// Save a recording that was still going, and say where it is: there
-		// is no time left to transcribe it.
-		a.mu.Lock()
-		if a.recorder.IsRecording() {
-			if path, err := a.recorder.Stop(); err == nil {
-				log.Printf("Recording saved but not transcribed: %s", path)
-			}
+	// There is no time left to transcribe, so save a recording that was still
+	// going and say that it and any waiting ones have no text yet.
+	a.mu.Lock()
+	if a.recording {
+		a.recording = false
+		if path, err := a.recorder.Stop(); err == nil {
+			log.Printf("Recording saved but not transcribed: %s", path)
+			a.waiting++
 		}
-		a.mu.Unlock()
+	}
+	waiting := a.waiting
+	a.mu.Unlock()
+	if waiting > 0 {
+		select {
+		case <-a.showError("voxt quit before your last recording was transcribed." + savedHint):
+		case <-time.After(time.Second):
+		}
+	}
+	if a.recorder != nil {
 		a.recorder.Close()
 	}
 	if a.database != nil {
@@ -564,6 +617,22 @@ func runCommand(args []string) int {
 			limit = n
 		}
 		return printHistory(limit)
+	case "transcribe":
+		path := ""
+		if len(args) > 1 {
+			path = args[1]
+		}
+		return transcribeFile(path)
+	case "autostart":
+		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
+			fmt.Fprintln(os.Stderr, "voxt autostart: say on or off")
+			return 2
+		}
+		if err := config.SetAutoStart(args[1] == "on"); err != nil {
+			fmt.Fprintf(os.Stderr, "voxt autostart: %v\n", err)
+			return 1
+		}
+		return 0
 	case "version", "--version":
 		fmt.Println("voxt", version())
 		return 0
@@ -574,6 +643,62 @@ func runCommand(args []string) int {
 		fmt.Fprintf(os.Stderr, "voxt: unknown command %q\n%s", args[0], usage)
 		return 2
 	}
+}
+
+// transcribeFile transcribes one audio file and prints the text. With no path
+// it takes the newest recording, for when the first try failed.
+func transcribeFile(path string) int {
+	fail := func(err error) int {
+		fmt.Fprintf(os.Stderr, "voxt transcribe: %v\n", err)
+		return 1
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return fail(fmt.Errorf("%s: %w", configPathForUser(), err))
+	}
+	if cfg.GroqAPIKey == "" {
+		return fail(fmt.Errorf("no Groq API key yet, add it in %s", configPathForUser()))
+	}
+	if path == "" {
+		if path, err = audio.LastRecording(cfg.RecordingsDir); err != nil {
+			return fail(err)
+		}
+	}
+	// The history keeps the path; a relative one means nothing later.
+	if path, err = filepath.Abs(path); err != nil {
+		return fail(err)
+	}
+
+	transcriber := transcribe.NewTranscriber(cfg.GroqAPIKey)
+	transcriber.Prompt = cfg.Vocabulary
+	text, err := transcriber.Transcribe(path)
+	if err != nil {
+		return fail(errors.New(failureMessage(err)))
+	}
+	if strings.TrimSpace(text) == "" {
+		return fail(errors.New("no speech detected"))
+	}
+	fmt.Println(text)
+
+	database, err := db.Init()
+	if err == nil {
+		defer database.Close()
+		err = saveTranscription(database, text, path)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "voxt transcribe: not saved in the history: %v\n", err)
+	}
+	return 0
+}
+
+// saveTranscription puts a text and its recording in the history.
+func saveTranscription(database *db.DB, text, audioPath string) error {
+	length, err := audio.Duration(audioPath)
+	if err != nil {
+		log.Printf("Unknown recording length: %v", err)
+	}
+	_, err = database.Save(text, audioPath, length.Milliseconds())
+	return err
 }
 
 // printHistory prints recent transcriptions, oldest first so the newest

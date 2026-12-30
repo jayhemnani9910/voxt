@@ -21,7 +21,6 @@ type Config struct {
 	// Vocabulary is sent to Whisper as its prompt: names and terms to spell
 	// right, comma separated.
 	Vocabulary string `json:"vocabulary"`
-	AutoStart  bool   `json:"auto_start"`
 }
 
 // DefaultConfig returns a Config with default values
@@ -30,7 +29,6 @@ func DefaultConfig() *Config {
 		GroqAPIKey:    "",
 		Hotkey:        "F9",
 		RecordingsDir: "~/recordings",
-		AutoStart:     false,
 	}
 }
 
@@ -168,47 +166,44 @@ func ExpandPath(path string) string {
 	return filepath.Clean(path)
 }
 
-// SetAutoStart manages the autostart desktop file
-func (c *Config) SetAutoStart(enabled bool) error {
+// SetAutoStart adds or removes the desktop file that starts voxt on login
+func SetAutoStart(enabled bool) error {
 	autostartFile, err := getAutostartPath()
 	if err != nil {
 		return err
 	}
 
-	if enabled {
-		// Create autostart directory if it doesn't exist
-		if err := os.MkdirAll(filepath.Dir(autostartFile), 0755); err != nil {
+	if !enabled {
+		if err := os.Remove(autostartFile); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		return nil
+	}
 
-		// Get executable path
-		execPath, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("failed to get executable path: %w", err)
-		}
-		execPath, err = filepath.EvalSymlinks(execPath)
-		if err != nil {
-			return fmt.Errorf("failed to resolve executable path: %w", err)
-		}
+	// Create autostart directory if it doesn't exist
+	if err := os.MkdirAll(filepath.Dir(autostartFile), 0755); err != nil {
+		return err
+	}
 
-		// Create desktop file
-		desktopContent := fmt.Sprintf(`[Desktop Entry]
+	// Get executable path
+	execPath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("failed to get executable path: %w", err)
+	}
+	execPath, err = filepath.EvalSymlinks(execPath)
+	if err != nil {
+		return fmt.Errorf("failed to resolve executable path: %w", err)
+	}
+
+	// Create desktop file
+	desktopContent := fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=Voxt
 Exec="%s"
 Hidden=false
 X-GNOME-Autostart-enabled=true
 `, desktopExecEscaper.Replace(execPath))
-		if err := os.WriteFile(autostartFile, []byte(desktopContent), 0644); err != nil {
-			return err
-		}
-	} else {
-		// Remove autostart file if it exists
-		os.Remove(autostartFile)
-	}
-
-	c.AutoStart = enabled
-	return c.Save()
+	return os.WriteFile(autostartFile, []byte(desktopContent), 0644)
 }
 
 // getAutostartPath returns the path to the autostart desktop file
@@ -218,14 +213,4 @@ func getAutostartPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".config", "autostart", "voxt.desktop"), nil
-}
-
-// GetAutoStart checks if autostart file exists
-func (c *Config) GetAutoStart() bool {
-	autostartFile, err := getAutostartPath()
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(autostartFile)
-	return err == nil
 }

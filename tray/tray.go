@@ -8,15 +8,23 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
+// Labels of the menu item that toggles recording
+const (
+	startLabel = "Start recording"
+	stopLabel  = "Stop recording"
+)
+
 // Tray manages the system tray icon and menu
 type Tray struct {
 	idleIcon      []byte
 	recordingIcon []byte
 
+	toggleItem   *systray.MenuItem
 	settingsItem *systray.MenuItem
 	quitItem     *systray.MenuItem
 
 	onSettings func()
+	onToggle   func()
 
 	done chan struct{}
 
@@ -41,6 +49,11 @@ func (t *Tray) SetOnSettings(callback func()) {
 		return
 	}
 	t.onSettings = callback
+}
+
+// SetOnToggle sets the callback for the recording item in the menu
+func (t *Tray) SetOnToggle(callback func()) {
+	t.onToggle = callback
 }
 
 // Run starts the system tray event loop (blocking)
@@ -68,6 +81,9 @@ func (t *Tray) onReady() {
 	systray.SetTitle("Voxt")
 	systray.SetTooltip("Voxt - Ready")
 
+	t.mu.Lock()
+	t.toggleItem = systray.AddMenuItem(startLabel, "Start or stop recording")
+	t.mu.Unlock()
 	t.settingsItem = systray.AddMenuItem("Settings", "Open settings")
 	systray.AddSeparator()
 	t.quitItem = systray.AddMenuItem("Quit", "Exit Voxt")
@@ -76,6 +92,10 @@ func (t *Tray) onReady() {
 	go func() {
 		for {
 			select {
+			case <-t.toggleItem.ClickedCh:
+				if t.onToggle != nil {
+					t.onToggle()
+				}
 			case <-t.settingsItem.ClickedCh:
 				if t.onSettings != nil {
 					t.onSettings()
@@ -98,8 +118,9 @@ func (t *Tray) onExit() {
 	close(t.done)
 }
 
-// set shows an icon and tooltip, unless the tray has already exited.
-func (t *Tray) set(icon []byte, tooltip string) {
+// set shows an icon, a tooltip and what the menu item would do next, unless
+// the tray has already exited.
+func (t *Tray) set(icon []byte, tooltip, label string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.exited {
@@ -107,6 +128,9 @@ func (t *Tray) set(icon []byte, tooltip string) {
 	}
 	systray.SetIcon(icon)
 	systray.SetTooltip(tooltip)
+	if t.toggleItem != nil {
+		t.toggleItem.SetTitle(label)
+	}
 }
 
 // Quit stops the tray event loop, so Run returns. Safe from any goroutine.
@@ -116,18 +140,18 @@ func (t *Tray) Quit() {
 
 // SetIdle sets the tray to idle state (green icon)
 func (t *Tray) SetIdle() {
-	t.set(t.idleIcon, "Voxt - Ready")
+	t.set(t.idleIcon, "Voxt - Ready", startLabel)
 }
 
 // SetTranscribing shows that a recording is being transcribed. The icon
-// stays idle-colored; the tooltip says why the hotkey does nothing yet.
+// stays idle-colored: a new recording can start meanwhile.
 func (t *Tray) SetTranscribing() {
-	t.set(t.idleIcon, "Voxt - Transcribing...")
+	t.set(t.idleIcon, "Voxt - Transcribing...", startLabel)
 }
 
 // SetRecording sets the tray to recording state (red icon)
 func (t *Tray) SetRecording() {
-	t.set(t.recordingIcon, "Voxt - Recording...")
+	t.set(t.recordingIcon, "Voxt - Recording...", stopLabel)
 }
 
 // HostAvailable reports whether a tray host is listening on the session bus.
