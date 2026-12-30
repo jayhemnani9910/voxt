@@ -141,3 +141,33 @@ func TestLoadCleansUpValues(t *testing.T) {
 		t.Errorf("RecordingsDir = %q, want %q", cfg.RecordingsDir, want)
 	}
 }
+
+func TestSetAutoStart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".config", "autostart", "voxt.desktop")
+
+	if err := SetAutoStart(false); err != nil {
+		t.Errorf("off without a file: %v", err)
+	}
+	if err := SetAutoStart(true); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `Exec="`+exe+`"`) {
+		t.Errorf("desktop file starts something else:\n%s", data)
+	}
+	if err := SetAutoStart(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("desktop file is still there: %v", err)
+	}
+}
