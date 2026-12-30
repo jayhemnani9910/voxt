@@ -369,6 +369,7 @@ func TestFormatOnlyWhenItCanHelp(t *testing.T) {
 	}{
 		{"english", `{"text":"Call me at five.","language":"english"}`, 0},
 		{"hindi", `{"text":"kya haal hai","language":"hindi"}`, 1},
+		{"hindi by its code", `{"text":"kya haal hai","language":"hi"}`, 1},
 		{"gujarati", `{"text":"kem cho","language":"Gujarati"}`, 1},
 		{"devanagari text, wrong language", `{"text":"मैं ठीक हूं","language":"english"}`, 1},
 		{"language unknown", `{"text":"kem cho"}`, 1},
